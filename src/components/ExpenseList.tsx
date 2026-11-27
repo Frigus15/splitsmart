@@ -132,20 +132,24 @@ export function ExpenseList({
     memberMap,
   ]);
 
+  const isGroupPool = detail.group.groupMode === 'pool';
+
   return (
-    <section className="rounded-2xl border border-[#e7e5df] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+    <section className="rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            {t.expensesAndPayments(timeline.length)}
+            {isGroupPool
+              ? t.tripDeductionsTitle(timeline.length)
+              : t.expensesAndPayments(timeline.length)}
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {t.clickExpenseHint}
+            {isGroupPool ? t.tripDeductionsHint : t.clickExpenseHint}
           </p>
         </div>
 
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <div className="relative min-w-[160px] flex-1 sm:w-44">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+          <div className="relative min-w-0 flex-1 sm:w-44">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -159,7 +163,7 @@ export function ExpenseList({
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value as 'all' | ExpenseCategory)}
-            className="rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="w-full rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:outline-none sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <option value="all">{t.allCategories}</option>
             {(Object.keys(CATEGORY_META) as ExpenseCategory[]).map((cat) => (
@@ -312,6 +316,7 @@ export function ExpenseList({
             const cat = CATEGORY_META[exp.category] ?? CATEGORY_META.other;
             const expanded = expandedId === exp.id;
             const payeeQr = exp.qrImage || payer?.qrImage || '';
+            const isPoolMode = detail.group.groupMode === 'pool';
 
             return (
               <div
@@ -348,16 +353,18 @@ export function ExpenseList({
                         <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {exp.title}
                         </span>
-                        <span className="rounded-full border border-[#e7e5df] bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          {t.splitModes[exp.splitMode]}
-                        </span>
-                        {payeeQr && (
+                        {!isPoolMode && (
+                          <span className="rounded-full border border-[#e7e5df] bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {t.splitModes[exp.splitMode]}
+                          </span>
+                        )}
+                        {!isPoolMode && payeeQr && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                             <QrCode className="h-2.5 w-2.5" />
                             QR
                           </span>
                         )}
-                        {exp.recurrence !== 'none' && (
+                        {!isPoolMode && exp.recurrence !== 'none' && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                             <Repeat className="h-2.5 w-2.5" />
                             {t.recurrenceLabels[exp.recurrence]}
@@ -366,7 +373,7 @@ export function ExpenseList({
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                         <span>
-                          {t.paidByLabel}{' '}
+                          {isPoolMode ? t.deductedFromPoolTag : t.paidByLabel}{' '}
                           <strong className="font-medium text-slate-700 dark:text-slate-200">
                             {payer?.name ?? 'Unknown'}
                           </strong>
@@ -378,7 +385,14 @@ export function ExpenseList({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    <span className="text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                    <span
+                      className={`text-sm font-bold tabular-nums ${
+                        isPoolMode
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      {isPoolMode ? '-' : ''}
                       {formatRupees(exp.amountPaise)}
                     </span>
                     {expanded ? (
@@ -397,7 +411,7 @@ export function ExpenseList({
                       </p>
                     )}
 
-                    {payeeQr && (
+                    {!isPoolMode && payeeQr && (
                       <div className="mb-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-white p-2.5 dark:border-emerald-900 dark:bg-slate-900">
                         <img
                           src={payeeQr}
@@ -422,37 +436,46 @@ export function ExpenseList({
                         <table className="w-full text-left text-[11px]">
                           <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
                             <tr>
-                              <th className="px-3 py-2">{t.itemCol}</th>
-                              <th className="px-2 py-2 text-center">{t.qtyCol}</th>
-                              <th className="px-3 py-2 text-right">{t.amountCol}</th>
+                              <th className="px-2 py-2 sm:px-3">{t.itemCol}</th>
+                              <th className="px-1.5 py-2 text-center sm:px-2">{t.qtyCol}</th>
+                              <th className="px-1.5 py-2 text-right sm:px-2">{t.priceCol}</th>
+                              <th className="px-2 py-2 text-right sm:px-3">{t.amountCol}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {exp.items.map((line) => (
                               <tr key={line.id}>
-                                <td className="px-3 py-2">
+                                <td className="px-2 py-2 break-words sm:px-3">
                                   <div className="font-medium text-slate-800 dark:text-slate-200">
                                     {line.name}
                                   </div>
-                                  <div className="mt-1 flex flex-wrap gap-1">
-                                    {line.memberIds.map((mid) => {
-                                      const m = memberMap.get(mid);
-                                      return (
-                                        <span
-                                          key={mid}
-                                          className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                                        >
-                                          <Avatar member={m} size="xs" />
-                                          {m?.name}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
+                                  {!isPoolMode && (
+                                    <div className="mt-1 flex flex-wrap gap-1">
+                                      {line.memberIds.map((mid) => {
+                                        const m = memberMap.get(mid);
+                                        return (
+                                          <span
+                                            key={mid}
+                                            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                          >
+                                            <Avatar member={m} size="xs" />
+                                            {m?.name}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
                                 </td>
-                                <td className="px-2 py-2 text-center text-slate-500 tabular-nums">
+                                <td className="px-1.5 py-2 text-center text-slate-500 tabular-nums sm:px-2">
                                   {line.qty}
                                 </td>
-                                <td className="px-3 py-2 text-right font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                                <td className="px-1.5 py-2 text-right text-slate-500 tabular-nums sm:px-2">
+                                  {formatRupees(
+                                    line.unitPricePaise ??
+                                      Math.round(line.amountPaise / Math.max(1, line.qty))
+                                  )}
+                                </td>
+                                <td className="px-2 py-2 text-right font-semibold text-slate-900 tabular-nums sm:px-3 dark:text-slate-100">
                                   {formatRupees(line.amountPaise)}
                                 </td>
                               </tr>
@@ -481,37 +504,39 @@ export function ExpenseList({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                      {exp.splits.map((s) => {
-                        const m = memberMap.get(s.memberId);
-                        return (
-                          <div
-                            key={s.id}
-                            className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-[#e7e5df] dark:bg-slate-900 dark:ring-slate-800"
-                          >
-                            <div className="flex items-center gap-2">
-                              <Avatar member={m} size="xs" />
-                              <span className="font-medium text-slate-800 dark:text-slate-200">
-                                {m?.name ?? 'Unknown'}
+                    {!isPoolMode && (
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        {exp.splits.map((s) => {
+                          const m = memberMap.get(s.memberId);
+                          return (
+                            <div
+                              key={s.id}
+                              className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-[#e7e5df] dark:bg-slate-900 dark:ring-slate-800"
+                            >
+                              <div className="flex items-center gap-2">
+                                <Avatar member={m} size="xs" />
+                                <span className="font-medium text-slate-800 dark:text-slate-200">
+                                  {m?.name ?? 'Unknown'}
+                                </span>
+                                {s.percentBps !== null && (
+                                  <span className="text-[10px] text-slate-400 tabular-nums">
+                                    ({(s.percentBps / 100).toFixed(1)}%)
+                                  </span>
+                                )}
+                                {s.shares !== null && (
+                                  <span className="text-[10px] text-slate-400 tabular-nums">
+                                    ({s.shares}x)
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                                {formatRupees(s.amountPaise)}
                               </span>
-                              {s.percentBps !== null && (
-                                <span className="text-[10px] text-slate-400 tabular-nums">
-                                  ({(s.percentBps / 100).toFixed(1)}%)
-                                </span>
-                              )}
-                              {s.shares !== null && (
-                                <span className="text-[10px] text-slate-400 tabular-nums">
-                                  ({s.shares}x)
-                                </span>
-                              )}
                             </div>
-                            <span className="font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                              {formatRupees(s.amountPaise)}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
                       <button

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client.ts';
 import { useI18n } from '../i18n.tsx';
+import { prepareImageForOcr } from '../utils/image.ts';
 import {
   computeExpenseSplits,
   formatRupees,
@@ -32,58 +33,69 @@ interface DraftRow {
   id: string;
   name: string;
   qty: number;
+  unitPriceStr: string;
   amountStr: string;
   memberIds: string[];
 }
 
 function createSampleBillDataUrl(): string {
   const canvas = document.createElement('canvas');
-  canvas.width = 720;
-  canvas.height = 680;
+  canvas.width = 760;
+  canvas.height = 700;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   ctx.fillStyle = '#111827';
   ctx.font = 'bold 30px monospace';
-  ctx.fillText('SPICE ROUTE BISTRO', 165, 65);
+  ctx.fillText('SPICE ROUTE BISTRO', 180, 62);
 
   ctx.font = '20px monospace';
-  ctx.fillText('Indiranagar, Bengaluru', 200, 100);
-  ctx.fillText('------------------------------------------', 60, 135);
+  ctx.fillText('Indiranagar, Bengaluru', 215, 96);
+  ctx.fillText('----------------------------------------------', 55, 128);
+
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText('ITEM', 60, 162);
+  ctx.fillText('QTY', 365, 162);
+  ctx.fillText('PRICE', 455, 162);
+  ctx.fillText('AMOUNT', 585, 162);
+  ctx.font = '20px monospace';
+  ctx.fillText('----------------------------------------------', 55, 186);
 
   const lines = [
-    ['2 Paneer Tikka Platter', '560.00'],
-    ['1 Butter Garlic Naan', '180.00'],
-    ['1 Dal Makhani Bowl', '340.00'],
-    ['3 Fresh Lime Soda', '270.00'],
+    ['Paneer Tikka Platter', '2', '280.00', '560.00'],
+    ['Butter Garlic Naan', '3', '60.00', '180.00'],
+    ['Dal Makhani Bowl', '1', '340.00', '340.00'],
+    ['Fresh Lime Soda', '3', '90.00', '270.00'],
   ];
 
-  let y = 185;
-  ctx.font = '22px monospace';
-  for (const [label, price] of lines) {
-    ctx.fillText(label, 65, y);
-    ctx.fillText(`Rs ${price}`, 500, y);
-    y += 48;
+  let y = 224;
+  ctx.font = '21px monospace';
+  for (const [label, qty, price, amt] of lines) {
+    ctx.fillText(label, 60, y);
+    ctx.fillText(qty, 378, y);
+    ctx.fillText(price, 455, y);
+    ctx.fillText(amt, 585, y);
+    y += 46;
   }
 
-  ctx.fillText('------------------------------------------', 60, y + 10);
-  y += 55;
-  ctx.fillText('Subtotal', 65, y);
-  ctx.fillText('Rs 1350.00', 500, y);
-  y += 44;
-  ctx.fillText('CGST 2.5%', 65, y);
-  ctx.fillText('Rs 33.75', 500, y);
-  y += 44;
-  ctx.fillText('SGST 2.5%', 65, y);
-  ctx.fillText('Rs 33.75', 500, y);
-  y += 44;
-  ctx.fillText('Service Charge', 65, y);
-  ctx.fillText('Rs 82.50', 500, y);
-  y += 48;
-  ctx.font = 'bold 24px monospace';
-  ctx.fillText('Grand Total', 65, y);
-  ctx.fillText('Rs 1500.00', 500, y);
+  ctx.fillText('----------------------------------------------', 55, y + 6);
+  y += 46;
+  ctx.fillText('Subtotal', 60, y);
+  ctx.fillText('1350.00', 585, y);
+  y += 42;
+  ctx.fillText('CGST 2.5%', 60, y);
+  ctx.fillText('33.75', 600, y);
+  y += 42;
+  ctx.fillText('SGST 2.5%', 60, y);
+  ctx.fillText('33.75', 600, y);
+  y += 42;
+  ctx.fillText('Service Charge', 60, y);
+  ctx.fillText('82.50', 600, y);
+  y += 46;
+  ctx.font = 'bold 23px monospace';
+  ctx.fillText('Grand Total', 60, y);
+  ctx.fillText('1500.00', 585, y);
 
   return canvas.toDataURL('image/png');
 }
@@ -91,15 +103,23 @@ function createSampleBillDataUrl(): string {
 export function BillOcrModal({
   group,
   members,
+  defaultPayerId,
+  poolRemainingPaise,
   onClose,
   onSave,
 }: {
   group: Group;
   members: Member[];
+  defaultPayerId?: string;
+  poolRemainingPaise?: number;
   onClose: () => void;
   onSave: (payload: ExpensePayload) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const isPoolMode = group.groupMode === 'pool';
+  const leaderMember = isPoolMode
+    ? members.find((m) => m.id === group.leaderMemberId) ?? members[0]
+    : null;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const allMemberIds = useMemo(() => members.map((m) => m.id), [members]);
 
@@ -114,10 +134,19 @@ export function BillOcrModal({
 
   const [title, setTitle] = useState('Restaurant Bill');
   const [category, setCategory] = useState<ExpenseCategory>('food');
-  const [paidByMemberId, setPaidByMemberId] = useState(members[0]?.id ?? '');
+  const [paidByMemberId, setPaidByMemberId] = useState(
+    (isPoolMode ? leaderMember?.id : undefined) || defaultPayerId || members[0]?.id || ''
+  );
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [rows, setRows] = useState<DraftRow[]>([
-    { id: 'row-1', name: '', qty: 1, amountStr: '', memberIds: allMemberIds },
+    {
+      id: 'row-1',
+      name: '',
+      qty: 1,
+      unitPriceStr: '',
+      amountStr: '',
+      memberIds: allMemberIds,
+    },
   ]);
   const [taxStr, setTaxStr] = useState('0');
   const [tipStr, setTipStr] = useState('0');
@@ -127,7 +156,12 @@ export function BillOcrModal({
   const applyParsedResult = (res: {
     rawText: string;
     titleSuggestion: string;
-    items: Array<{ name: string; qty: number; amountPaise: number }>;
+    items: Array<{
+      name: string;
+      qty: number;
+      unitPricePaise?: number;
+      amountPaise: number;
+    }>;
     taxPaise: number;
     tipPaise: number;
     discountPaise: number;
@@ -137,17 +171,26 @@ export function BillOcrModal({
     if (res.titleSuggestion) setTitle(res.titleSuggestion);
     if (res.items.length > 0) {
       setRows(
-        res.items.map((it, idx) => ({
-          id: `ocr-${Date.now()}-${idx}`,
-          name: it.name,
-          qty: it.qty,
-          amountStr: formatRupeesInput(it.amountPaise),
-          memberIds: allMemberIds,
-        }))
+        res.items.map((it, idx) => {
+          const qty = Math.max(1, it.qty || 1);
+          const unitPaise =
+            it.unitPricePaise && it.unitPricePaise > 0
+              ? it.unitPricePaise
+              : Math.round(it.amountPaise / qty);
+          return {
+            id: `ocr-${Date.now()}-${idx}`,
+            name: it.name,
+            qty,
+            unitPriceStr: formatRupeesInput(unitPaise),
+            amountStr: formatRupeesInput(it.amountPaise),
+            memberIds: allMemberIds,
+          };
+        })
       );
       setOcrError('');
     } else {
       setOcrError(t.noItemsDetected);
+      if (res.rawText.trim()) setShowRawText(true);
     }
     setTaxStr(formatRupeesInput(res.taxPaise));
     setTipStr(formatRupeesInput(res.tipPaise));
@@ -168,27 +211,37 @@ export function BillOcrModal({
     }
   };
 
-  const handleFile = (file?: File) => {
+  const handleFile = async (file?: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        void runOcrOnDataUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setScanning(true);
+    setOcrError('');
+    try {
+      const preparedDataUrl = await prepareImageForOcr(file);
+      await runOcrOnDataUrl(preparedDataUrl);
+    } catch (err) {
+      setScanning(false);
+      setOcrError(err instanceof Error ? err.message : 'Could not read uploaded image');
+    }
   };
 
   const buildPayload = (): ExpensePayload => {
     const items: BillItem[] = rows
       .filter((r) => r.name.trim() || parseRupeesToPaise(r.amountStr || '0') > 0)
-      .map((r, idx) => ({
-        id: r.id || `item-${idx + 1}`,
-        name: r.name.trim() || `Item ${idx + 1}`,
-        qty: Math.max(1, Math.round(Number(r.qty) || 1)),
-        amountPaise: parseRupeesToPaise(r.amountStr || '0'),
-        memberIds: r.memberIds,
-      }));
+      .map((r, idx) => {
+        const qty = Math.max(1, Math.round(Number(r.qty) || 1));
+        const amountPaise = parseRupeesToPaise(r.amountStr || '0');
+        const unitPricePaise =
+          parseRupeesToPaise(r.unitPriceStr || '0') ||
+          Math.round(amountPaise / qty);
+        return {
+          id: r.id || `item-${idx + 1}`,
+          name: r.name.trim() || `Item ${idx + 1}`,
+          qty,
+          unitPricePaise,
+          amountPaise,
+          memberIds: isPoolMode ? allMemberIds : r.memberIds,
+        };
+      });
     const taxPaise = parseRupeesToPaise(taxStr || '0') || 0;
     const tipPaise = parseRupeesToPaise(tipStr || '0') || 0;
     const discountPaise = parseRupeesToPaise(discountStr || '0') || 0;
@@ -201,7 +254,7 @@ export function BillOcrModal({
       title: title.trim() || 'Uploaded Bill',
       category,
       amountPaise: subtotalPaise + taxPaise + tipPaise - discountPaise,
-      paidByMemberId,
+      paidByMemberId: isPoolMode ? leaderMember?.id ?? paidByMemberId : paidByMemberId,
       splitMode: 'bill',
       date,
       items,
@@ -239,10 +292,71 @@ export function BillOcrModal({
     }
   };
 
+  const updateRowField = (idx: number, patch: Partial<(typeof rows)[number]>) => {
+    const next = [...rows];
+    next[idx] = { ...rows[idx], ...patch };
+    setRows(next);
+  };
+
+  const updateRowQty = (idx: number, rawVal: string) => {
+    const row = rows[idx];
+    const nextQty = Math.max(1, Number(rawVal) || 1);
+    const unitPaise = parseRupeesToPaise(row.unitPriceStr || '0');
+    const curAmtPaise = parseRupeesToPaise(row.amountStr || '0');
+    if (Number.isFinite(unitPaise) && unitPaise > 0) {
+      updateRowField(idx, { qty: nextQty, amountStr: formatRupeesInput(nextQty * unitPaise) });
+    } else if (Number.isFinite(curAmtPaise) && curAmtPaise > 0) {
+      updateRowField(idx, {
+        qty: nextQty,
+        unitPriceStr: formatRupeesInput(Math.round(curAmtPaise / nextQty)),
+      });
+    } else {
+      updateRowField(idx, { qty: nextQty });
+    }
+  };
+
+  const updateRowUnitPrice = (idx: number, priceStr: string) => {
+    const row = rows[idx];
+    const pricePaise = parseRupeesToPaise(priceStr || '0');
+    updateRowField(idx, {
+      unitPriceStr: priceStr,
+      amountStr:
+        Number.isFinite(pricePaise) && pricePaise > 0
+          ? formatRupeesInput(row.qty * pricePaise)
+          : priceStr === ''
+          ? ''
+          : row.amountStr,
+    });
+  };
+
+  const updateRowAmount = (idx: number, amtStr: string) => {
+    const row = rows[idx];
+    const amtPaise = parseRupeesToPaise(amtStr || '0');
+    updateRowField(idx, {
+      amountStr: amtStr,
+      unitPriceStr:
+        Number.isFinite(amtPaise) && amtPaise > 0
+          ? formatRupeesInput(Math.round(amtPaise / Math.max(1, row.qty)))
+          : amtStr === ''
+          ? ''
+          : row.unitPriceStr,
+    });
+  };
+
+  const toggleRowMember = (idx: number, memberId: string) => {
+    const row = rows[idx];
+    const active = row.memberIds.includes(memberId);
+    updateRowField(idx, {
+      memberIds: active
+        ? row.memberIds.filter((id) => id !== memberId)
+        : [...row.memberIds, memberId],
+    });
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-2.5 backdrop-blur-xs sm:p-5">
       <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[#e7e5df] bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-[#e7e5df] px-6 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-[#e7e5df] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               <ScanLine className="h-5 w-5" />
@@ -265,7 +379,7 @@ export function BillOcrModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-5">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
             {/* Left: Image OCR or Text Paste */}
             <div className="md:col-span-5">
@@ -300,8 +414,11 @@ export function BillOcrModal({
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
-                    capture="environment"
-                    onChange={(e) => handleFile(e.target.files?.[0])}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.currentTarget.value = '';
+                      void handleFile(file);
+                    }}
                     className="hidden"
                   />
                   <div
@@ -416,19 +533,25 @@ export function BillOcrModal({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {t.paidBy}
+                    {isPoolMode ? t.poolDeductedLabel : t.paidBy}
                   </label>
-                  <select
-                    value={paidByMemberId}
-                    onChange={(e) => setPaidByMemberId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-2.5 py-2 text-xs font-semibold focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  >
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
+                  {isPoolMode ? (
+                    <div className="mt-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                      {t.poolPaidByLabel(leaderMember?.name ?? 'Leader')}
+                    </div>
+                  ) : (
+                    <select
+                      value={paidByMemberId}
+                      onChange={(e) => setPaidByMemberId(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-2.5 py-2 text-xs font-semibold focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div>
@@ -520,6 +643,7 @@ export function BillOcrModal({
                       id: `row-${Date.now()}`,
                       name: '',
                       qty: 1,
+                      unitPriceStr: '',
                       amountStr: '',
                       memberIds: allMemberIds,
                     },
@@ -532,15 +656,129 @@ export function BillOcrModal({
               </button>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-[#e7e5df] bg-white dark:border-slate-700 dark:bg-slate-900">
-              <table className="w-full min-w-[580px] text-left text-xs">
+            {/* Mobile stacked cards (zero horizontal scroll) */}
+            <div className="space-y-2.5 md:hidden">
+              {rows.map((row, idx) => (
+                <div
+                  key={row.id}
+                  className="space-y-2.5 rounded-xl border border-[#e7e5df] bg-white p-3 dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-400 tabular-nums">
+                      #{idx + 1}
+                    </span>
+                    <input
+                      type="text"
+                      value={row.name}
+                      onChange={(e) => updateRowField(idx, { name: e.target.value })}
+                      placeholder={`Item ${idx + 1}`}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                    {rows.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setRows(rows.filter((_, i) => i !== idx))}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 uppercase">
+                        {t.qtyCol}
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={row.qty}
+                        onChange={(e) => updateRowQty(idx, e.target.value)}
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 px-1.5 py-1.5 text-center text-xs font-semibold tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 uppercase">
+                        {t.priceCol}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={row.unitPriceStr}
+                        onChange={(e) => updateRowUnitPrice(idx, e.target.value)}
+                        placeholder="0.00"
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-right text-xs font-medium tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 uppercase">
+                        {t.amountCol}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={row.amountStr}
+                        onChange={(e) => updateRowAmount(idx, e.target.value)}
+                        placeholder="0.00"
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-right text-xs font-bold tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                      />
+                    </div>
+                  </div>
+
+                  {!isPoolMode && (
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      {members.map((m) => {
+                        const active = row.memberIds.includes(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => toggleRowMember(idx, m.id)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                              active
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'
+                                : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800'
+                            }`}
+                          >
+                            <Avatar member={m} size="xs" />
+                            {m.name}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => updateRowField(idx, { memberIds: allMemberIds })}
+                        className="ml-0.5 text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        {t.all}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              <div className="flex items-center justify-between rounded-xl border border-[#e7e5df] bg-white px-3 py-2.5 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                <span>{t.grandTotalLabel}</span>
+                <span className="text-sm tabular-nums">
+                  {preview.ok ? formatRupees(preview.computed.amountPaise) : formatRupees(0)}
+                </span>
+              </div>
+            </div>
+
+            {/* Desktop aligned table */}
+            <div className="hidden overflow-hidden rounded-xl border border-[#e7e5df] bg-white md:block dark:border-slate-700 dark:bg-slate-900">
+              <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#e7e5df] bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400">
                   <tr>
                     <th className="px-3 py-2.5">#</th>
                     <th className="px-3 py-2.5">{t.itemCol}</th>
                     <th className="w-16 px-2 py-2.5 text-center">{t.qtyCol}</th>
+                    <th className="w-24 px-2 py-2.5 text-right">{t.priceCol}</th>
                     <th className="w-28 px-2 py-2.5 text-right">{t.amountCol}</th>
-                    <th className="px-3 py-2.5">{t.splitWithCol}</th>
+                    {!isPoolMode && <th className="px-3 py-2.5">{t.splitWithCol}</th>}
                     <th className="w-10 px-2 py-2.5" />
                   </tr>
                 </thead>
@@ -554,11 +792,7 @@ export function BillOcrModal({
                         <input
                           type="text"
                           value={row.name}
-                          onChange={(e) => {
-                            const next = [...rows];
-                            next[idx] = { ...row, name: e.target.value };
-                            setRows(next);
-                          }}
+                          onChange={(e) => updateRowField(idx, { name: e.target.value })}
                           placeholder={`Item ${idx + 1}`}
                           className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
@@ -568,14 +802,7 @@ export function BillOcrModal({
                           type="number"
                           min="1"
                           value={row.qty}
-                          onChange={(e) => {
-                            const next = [...rows];
-                            next[idx] = {
-                              ...row,
-                              qty: Math.max(1, Number(e.target.value) || 1),
-                            };
-                            setRows(next);
-                          }}
+                          onChange={(e) => updateRowQty(idx, e.target.value)}
                           className="w-14 rounded-lg border border-slate-200 px-1.5 py-1.5 text-center text-xs font-semibold tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                         />
                       </td>
@@ -584,56 +811,54 @@ export function BillOcrModal({
                           type="number"
                           step="0.01"
                           min="0"
+                          value={row.unitPriceStr}
+                          onChange={(e) => updateRowUnitPrice(idx, e.target.value)}
+                          placeholder="0.00"
+                          className="w-22 rounded-lg border border-slate-200 px-2 py-1.5 text-right text-xs font-medium tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
                           value={row.amountStr}
-                          onChange={(e) => {
-                            const next = [...rows];
-                            next[idx] = { ...row, amountStr: e.target.value };
-                            setRows(next);
-                          }}
+                          onChange={(e) => updateRowAmount(idx, e.target.value)}
                           placeholder="0.00"
                           className="w-24 rounded-lg border border-slate-200 px-2 py-1.5 text-right text-xs font-bold tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
                         />
                       </td>
-                      <td className="px-3 py-2">
-                        <div className="flex flex-wrap items-center gap-1">
-                          {members.map((m) => {
-                            const active = row.memberIds.includes(m.id);
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => {
-                                  const nextIds = active
-                                    ? row.memberIds.filter((id) => id !== m.id)
-                                    : [...row.memberIds, m.id];
-                                  const next = [...rows];
-                                  next[idx] = { ...row, memberIds: nextIds };
-                                  setRows(next);
-                                }}
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
-                                  active
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'
-                                    : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800'
-                                }`}
-                              >
-                                <Avatar member={m} size="xs" />
-                                {m.name}
-                              </button>
-                            );
-                          })}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = [...rows];
-                              next[idx] = { ...row, memberIds: allMemberIds };
-                              setRows(next);
-                            }}
-                            className="ml-0.5 text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                          >
-                            {t.all}
-                          </button>
-                        </div>
-                      </td>
+                      {!isPoolMode && (
+                        <td className="px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {members.map((m) => {
+                              const active = row.memberIds.includes(m.id);
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => toggleRowMember(idx, m.id)}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                                    active
+                                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200'
+                                      : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800'
+                                  }`}
+                                >
+                                  <Avatar member={m} size="xs" />
+                                  {m.name}
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              onClick={() => updateRowField(idx, { memberIds: allMemberIds })}
+                              className="ml-0.5 text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                            >
+                              {t.all}
+                            </button>
+                          </div>
+                        </td>
+                      )}
                       <td className="px-2 py-2 text-right">
                         {rows.length > 1 && (
                           <button
@@ -650,7 +875,7 @@ export function BillOcrModal({
                 </tbody>
                 <tfoot className="border-t border-[#e7e5df] bg-slate-50 font-bold text-slate-900 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-100">
                   <tr>
-                    <td colSpan={3} className="px-3 py-2.5 text-right text-xs">
+                    <td colSpan={4} className="px-3 py-2.5 text-right text-xs">
                       {t.grandTotalLabel}
                     </td>
                     <td className="px-2 py-2.5 text-right text-sm tabular-nums">
@@ -658,13 +883,13 @@ export function BillOcrModal({
                         ? formatRupees(preview.computed.amountPaise)
                         : formatRupees(0)}
                     </td>
-                    <td colSpan={2} />
+                    <td colSpan={isPoolMode ? 1 : 2} />
                   </tr>
                 </tfoot>
               </table>
             </div>
 
-            {preview.ok && (
+            {!isPoolMode && preview.ok && (
               <div className="mt-3 rounded-xl border border-emerald-200 bg-white p-3 dark:border-emerald-900 dark:bg-slate-900">
                 <div className="mb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   {t.perPersonBreakdown}
@@ -692,7 +917,14 @@ export function BillOcrModal({
             </div>
           )}
 
-          <div className="mt-6 flex items-center justify-end gap-2 border-t border-[#e7e5df] pt-4 dark:border-slate-800">
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-[#e7e5df] pt-4 dark:border-slate-800">
+            {isPoolMode && preview.ok && poolRemainingPaise !== undefined && (
+              <span className="mr-auto text-xs font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                {t.poolAfterDeduction(
+                  formatRupees(poolRemainingPaise - preview.computed.amountPaise)
+                )}
+              </span>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -705,7 +937,7 @@ export function BillOcrModal({
               disabled={saving || scanning || !preview.ok}
               className="rounded-xl bg-[#0d6e5c] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#095648] disabled:opacity-45"
             >
-              {saving ? t.saving : t.saveExpenditure}
+              {saving ? t.saving : isPoolMode ? t.deductExpense : t.saveExpenditure}
             </button>
           </div>
         </form>

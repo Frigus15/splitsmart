@@ -25,6 +25,7 @@ export function ExpenseModal({
   members,
   editingExpense,
   defaultPayerId,
+  poolRemainingPaise,
   onClose,
   onSave,
 }: {
@@ -32,10 +33,15 @@ export function ExpenseModal({
   members: Member[];
   editingExpense: Expense | null;
   defaultPayerId?: string;
+  poolRemainingPaise?: number;
   onClose: () => void;
   onSave: (payload: ExpensePayload, editingId?: string) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const isPoolMode = group.groupMode === 'pool';
+  const leaderMember = isPoolMode
+    ? members.find((m) => m.id === group.leaderMemberId) ?? members[0]
+    : null;
   const qrInputRef = useRef<HTMLInputElement | null>(null);
   const allMemberIds = useMemo(() => members.map((m) => m.id), [members]);
 
@@ -47,7 +53,11 @@ export function ExpenseModal({
     editingExpense?.category ?? 'food'
   );
   const [paidByMemberId, setPaidByMemberId] = useState(
-    editingExpense?.paidByMemberId ?? defaultPayerId ?? members[0]?.id ?? ''
+    editingExpense?.paidByMemberId ??
+      (isPoolMode ? leaderMember?.id : undefined) ??
+      defaultPayerId ??
+      members[0]?.id ??
+      ''
   );
   const [splitMode, setSplitMode] = useState<Exclude<SplitMode, 'bill'>>(
     editingExpense && editingExpense.splitMode !== 'bill'
@@ -127,6 +137,21 @@ export function ExpenseModal({
 
   const buildPayload = (): ExpensePayload => {
     const basePaise = parseRupeesToPaise(amountStr || '0');
+    if (isPoolMode) {
+      return {
+        title: title.trim(),
+        category,
+        amountPaise: Number.isFinite(basePaise) ? basePaise : 0,
+        paidByMemberId: leaderMember?.id ?? paidByMemberId,
+        splitMode: 'equal',
+        recurrence: 'none',
+        qrImage: undefined,
+        date,
+        notes,
+        participants: members.map((m) => ({ memberId: m.id })),
+      };
+    }
+
     let participants: ExpensePayload['participants'] = [];
 
     if (splitMode === 'equal') {
@@ -207,19 +232,26 @@ export function ExpenseModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-xs sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 backdrop-blur-xs sm:p-6">
       <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-[#e7e5df] bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-[#e7e5df] px-6 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-[#e7e5df] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               <Receipt className="h-5 w-5" />
             </span>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingExpense ? t.editExpense : t.addExpenseTitle}
+                {editingExpense
+                  ? t.editExpense
+                  : isPoolMode
+                  ? t.deductBalanceTitle
+                  : t.addExpenseTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {group.emoji} {group.name}
+                {isPoolMode && poolRemainingPaise !== undefined
+                  ? ` · ${t.poolRemainingTitle}: ${formatRupees(poolRemainingPaise)}`
+                  : ''}
               </p>
             </div>
           </div>
@@ -232,7 +264,7 @@ export function ExpenseModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-5">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
             <div className="sm:col-span-7">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -250,7 +282,7 @@ export function ExpenseModal({
 
             <div className="sm:col-span-5">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {t.amountRupees}
+                {isPoolMode ? t.deductAmountRupees : t.amountRupees}
               </label>
               <div className="relative mt-1.5">
                 <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-sm font-semibold text-slate-400">
@@ -267,23 +299,42 @@ export function ExpenseModal({
                   className="w-full rounded-xl border border-[#e7e5df] bg-[#fbfaf7] py-2.5 pr-3.5 pl-8 text-sm font-semibold text-slate-900 tabular-nums focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
+              {isPoolMode && poolRemainingPaise !== undefined && (
+                <div className="mt-1 text-[11px] font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
+                  {t.poolAfterDeduction(
+                    formatRupees(
+                      poolRemainingPaise +
+                        (editingExpense?.amountPaise ?? 0) -
+                        (Number.isFinite(parseRupeesToPaise(amountStr || '0'))
+                          ? parseRupeesToPaise(amountStr || '0')
+                          : 0)
+                    )
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="sm:col-span-6">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {t.paidBy}
+                {isPoolMode ? t.poolDeductedLabel : t.paidBy}
               </label>
-              <select
-                value={paidByMemberId}
-                onChange={(e) => setPaidByMemberId(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              >
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+              {isPoolMode ? (
+                <div className="mt-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                  {t.poolPaidByLabel(leaderMember?.name ?? 'Leader')}
+                </div>
+              ) : (
+                <select
+                  value={paidByMemberId}
+                  onChange={(e) => setPaidByMemberId(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="sm:col-span-3">
@@ -316,8 +367,10 @@ export function ExpenseModal({
             </div>
           </div>
 
-          {/* Upload QR Screenshot for Payee */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e7e5df] bg-[#fbfaf7] p-3 dark:border-slate-800 dark:bg-slate-800/50">
+          {!isPoolMode && (
+            <>
+              {/* Upload QR Screenshot for Payee */}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e7e5df] bg-[#fbfaf7] p-3 dark:border-slate-800 dark:bg-slate-800/50">
             <div className="flex items-center gap-3">
               {effectiveQrPreview ? (
                 <img
@@ -378,7 +431,7 @@ export function ExpenseModal({
             </select>
           </div>
 
-          <div className="mt-2 grid grid-cols-4 gap-1.5 rounded-2xl border border-[#e7e5df] bg-[#f6f5f1] p-1 dark:border-slate-700 dark:bg-slate-800">
+          <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-2xl border border-[#e7e5df] bg-[#f6f5f1] p-1 sm:grid-cols-4 dark:border-slate-700 dark:bg-slate-800">
             {(['equal', 'exact', 'percent', 'shares'] as const).map((mode) => (
               <button
                 key={mode}
@@ -494,13 +547,13 @@ export function ExpenseModal({
                       key={m.id}
                       className="flex items-center justify-between gap-3 rounded-xl border border-[#e7e5df] bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <Avatar member={m} size="xs" />
-                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-200">
                           {m.name}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <span className="text-xs text-slate-400">₹</span>
                         <input
                           type="number"
@@ -511,7 +564,7 @@ export function ExpenseModal({
                             setExactMap({ ...exactMap, [m.id]: e.target.value })
                           }
                           placeholder="0"
-                          className="w-28 rounded-lg border border-slate-200 px-2.5 py-1 text-right text-xs font-semibold tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                          className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-right text-xs font-semibold tabular-nums focus:border-emerald-500 focus:outline-none sm:w-28 sm:px-2.5 dark:border-slate-700 dark:bg-slate-800"
                         />
                       </div>
                     </div>
@@ -667,6 +720,8 @@ export function ExpenseModal({
               </div>
             )}
           </div>
+            </>
+          )}
 
           <div className="mt-4">
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -704,6 +759,8 @@ export function ExpenseModal({
                 ? t.saving
                 : editingExpense
                 ? t.saveChanges
+                : isPoolMode
+                ? t.deductExpense
                 : t.addExpense}
             </button>
           </div>

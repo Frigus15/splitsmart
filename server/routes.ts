@@ -1,7 +1,8 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { AuthError, ConflictError, NotFoundError, SplitSmartDB } from './db.ts';
+import { AuthError, ConflictError, NotFoundError, type SplitSmartStore } from './store.ts';
 import { extractBillFromBase64 } from './ocr.ts';
+import { generateTripPlan } from './tripPlanner.ts';
 import { SplitValidationError, formatRupeesInput } from '../shared/splitEngine.ts';
 import type { ExpensePayload, User } from '../shared/types.ts';
 
@@ -40,9 +41,9 @@ function clearSessionCookie(res: Response): void {
   );
 }
 
-export function createApiApp(db: SplitSmartDB) {
+export function createApiApp(db: SplitSmartStore) {
   const app = express();
-  app.use(express.json({ limit: '12mb' }));
+  app.use(express.json({ limit: '20mb' }));
 
   const sseClients = new Map<string, Set<Response>>();
   const broadcast = (groupId: string, eventType: string) => {
@@ -54,23 +55,27 @@ export function createApiApp(db: SplitSmartDB) {
     }
   };
 
-  const getCurrentUser = (req: Request): User | null => {
+  const getCurrentUser = async (req: Request): Promise<User | null> => {
     const token = extractSessionToken(req);
     return db.getUserByToken(token);
   };
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'splitsmart' });
+    res.json({ ok: true, service: 'splitsmart', database: db.backend });
   });
 
   // Auth routes
-  app.get('/api/auth/me', (req, res) => {
-    res.json({ user: getCurrentUser(req) });
+  app.get('/api/auth/me', async (req, res, next) => {
+    try {
+      res.json({ user: await getCurrentUser(req) });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.post('/api/auth/signup', (req, res, next) => {
+  app.post('/api/auth/signup', async (req, res, next) => {
     try {
-      const { user, token } = db.signup(req.body ?? {});
+      const { user, token } = await db.signup(req.body ?? {});
       setSessionCookie(res, token);
       res.status(201).json({ user, token });
     } catch (err) {
@@ -78,9 +83,9 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/auth/login', (req, res, next) => {
+  app.post('/api/auth/login', async (req, res, next) => {
     try {
-      const { user, token } = db.login(req.body ?? {});
+      const { user, token } = await db.login(req.body ?? {});
       setSessionCookie(res, token);
       res.json({ user, token });
     } catch (err) {
@@ -88,25 +93,37 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/auth/logout', (req, res) => {
-    const token = extractSessionToken(req);
-    db.logout(token);
-    clearSessionCookie(res);
-    res.status(204).send();
+  app.post('/api/auth/logout', async (req, res, next) => {
+    try {
+      const token = extractSessionToken(req);
+      await db.logout(token);
+      clearSessionCookie(res);
+      res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.patch('/api/auth/me', (req, res, next) => {
+  app.patch('/api/auth/me', async (req, res, next) => {
     try {
-      const current = getCurrentUser(req);
+      const current = await getCurrentUser(req);
       if (!current) throw new AuthError('Please sign in first.');
-      const user = db.updateUserProfile(current.id, req.body ?? {});
+      const user = await db.updateUserProfile(current.id, req.body ?? {});
       res.json({ user });
     } catch (err) {
       next(err);
     }
   });
 
-  app.get('/api/groups/:groupId/events', (req, res) => {
+  app.get('/api/groups/:groupId/events', async (req, res, next) => {
+    try {
+      const user = await getCurrentUser(req);
+      await db.assertUserCanAccessGroup(req.params.groupId, user);
+    } catch (err) {
+      next(err);
+      return;
+    }
+
     const { groupId } = req.params;
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -131,22 +148,31 @@ export function createApiApp(db: SplitSmartDB) {
     });
   });
 
-  app.get('/api/groups', (req, res) => {
-    const user = getCurrentUser(req);
-    res.json({ groups: db.listGroups(user?.id ?? null) });
-  });
-
-  app.get('/api/groups/code/:code', (req, res, next) => {
+  app.get('/api/groups', async (req, res, next) => {
     try {
-      res.json(db.getGroupDetailByCode(req.params.code));
+      const user = await getCurrentUser(req);
+      res.json({ groups: await db.listGroups(user?.id ?? null) });
     } catch (err) {
       next(err);
     }
   });
 
-  app.post('/api/groups/join', (req, res, next) => {
+  app.get('/api/groups/code/:code', async (req, res, next) => {
     try {
-      const user = getCurrentUser(req);
+      const user = await getCurrentUser(req);
+      if (!user) throw new AuthError('Please sign in first to view or join a group.');
+      const detail = await db.getGroupDetailByCode(req.params.code);
+      await db.assertUserCanAccessGroup(detail.group.id, user);
+      res.json(detail);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/groups/join', async (req, res, next) => {
+    try {
+      const user = await getCurrentUser(req);
+      if (!user) throw new AuthError('Please sign in first to join a group.');
       const { code, memberName, upiId } = (req.body ?? {}) as {
         code?: string;
         memberName?: string;
@@ -155,7 +181,7 @@ export function createApiApp(db: SplitSmartDB) {
       if (!code || !code.trim()) {
         throw new SplitValidationError('Enter a valid Group ID (e.g., SS-4829).');
       }
-      const result = db.joinGroupByCode(code, memberName, upiId, user);
+      const result = await db.joinGroupByCode(code, memberName, upiId, user);
       if (result.added) broadcast(result.detail.group.id, 'member_joined');
       res.json(result);
     } catch (err) {
@@ -163,27 +189,30 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/groups', (req, res, next) => {
+  app.post('/api/groups', async (req, res, next) => {
     try {
-      const user = getCurrentUser(req);
-      const detail = db.createGroup(req.body ?? {}, user);
+      const user = await getCurrentUser(req);
+      if (!user) throw new AuthError('Please sign in first to create a group.');
+      const detail = await db.createGroup(req.body ?? {}, user);
       res.status(201).json(detail);
     } catch (err) {
       next(err);
     }
   });
 
-  app.get('/api/groups/:groupId', (req, res, next) => {
+  app.get('/api/groups/:groupId', async (req, res, next) => {
     try {
-      res.json(db.getGroupDetail(req.params.groupId));
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      res.json(await db.getGroupDetail(req.params.groupId));
     } catch (err) {
       next(err);
     }
   });
 
-  app.patch('/api/groups/:groupId', (req, res, next) => {
+  app.patch('/api/groups/:groupId', async (req, res, next) => {
     try {
-      const group = db.updateGroup(req.params.groupId, req.body ?? {});
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const group = await db.updateGroup(req.params.groupId, req.body ?? {});
       broadcast(req.params.groupId, 'group_updated');
       res.json({ group });
     } catch (err) {
@@ -191,9 +220,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.delete('/api/groups/:groupId', (req, res, next) => {
+  app.delete('/api/groups/:groupId', async (req, res, next) => {
     try {
-      db.deleteGroup(req.params.groupId);
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      await db.deleteGroup(req.params.groupId);
       broadcast(req.params.groupId, 'group_deleted');
       res.status(204).send();
     } catch (err) {
@@ -201,9 +231,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/groups/:groupId/members', (req, res, next) => {
+  app.post('/api/groups/:groupId/members', async (req, res, next) => {
     try {
-      const member = db.addMember(req.params.groupId, req.body ?? {});
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const member = await db.addMember(req.params.groupId, req.body ?? {});
       broadcast(req.params.groupId, 'member_added');
       res.status(201).json({ member });
     } catch (err) {
@@ -211,9 +242,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.patch('/api/groups/:groupId/members/:memberId', (req, res, next) => {
+  app.patch('/api/groups/:groupId/members/:memberId', async (req, res, next) => {
     try {
-      const member = db.updateMember(
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const member = await db.updateMember(
         req.params.groupId,
         req.params.memberId,
         req.body ?? {}
@@ -225,9 +257,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.delete('/api/groups/:groupId/members/:memberId', (req, res, next) => {
+  app.delete('/api/groups/:groupId/members/:memberId', async (req, res, next) => {
     try {
-      db.removeMember(req.params.groupId, req.params.memberId);
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      await db.removeMember(req.params.groupId, req.params.memberId);
       broadcast(req.params.groupId, 'member_removed');
       res.status(204).send();
     } catch (err) {
@@ -235,9 +268,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/groups/:groupId/expenses', (req, res, next) => {
+  app.post('/api/groups/:groupId/expenses', async (req, res, next) => {
     try {
-      const expense = db.createExpense(req.params.groupId, req.body as ExpensePayload);
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const expense = await db.createExpense(req.params.groupId, req.body as ExpensePayload);
       broadcast(req.params.groupId, 'expense_created');
       res.status(201).json({ expense });
     } catch (err) {
@@ -245,9 +279,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.put('/api/groups/:groupId/expenses/:expenseId', (req, res, next) => {
+  app.put('/api/groups/:groupId/expenses/:expenseId', async (req, res, next) => {
     try {
-      const expense = db.updateExpense(
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const expense = await db.updateExpense(
         req.params.groupId,
         req.params.expenseId,
         req.body as ExpensePayload
@@ -259,9 +294,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/groups/:groupId/expenses/:expenseId/repeat', (req, res, next) => {
+  app.post('/api/groups/:groupId/expenses/:expenseId/repeat', async (req, res, next) => {
     try {
-      const expense = db.repeatExpense(req.params.groupId, req.params.expenseId);
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const expense = await db.repeatExpense(req.params.groupId, req.params.expenseId);
       broadcast(req.params.groupId, 'expense_repeated');
       res.status(201).json({ expense });
     } catch (err) {
@@ -269,9 +305,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.delete('/api/groups/:groupId/expenses/:expenseId', (req, res, next) => {
+  app.delete('/api/groups/:groupId/expenses/:expenseId', async (req, res, next) => {
     try {
-      db.deleteExpense(req.params.groupId, req.params.expenseId);
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      await db.deleteExpense(req.params.groupId, req.params.expenseId);
       broadcast(req.params.groupId, 'expense_deleted');
       res.status(204).send();
     } catch (err) {
@@ -279,9 +316,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/groups/:groupId/settlements', (req, res, next) => {
+  app.post('/api/groups/:groupId/settlements', async (req, res, next) => {
     try {
-      const settlement = db.createSettlement(req.params.groupId, req.body ?? {});
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const settlement = await db.createSettlement(req.params.groupId, req.body ?? {});
       broadcast(req.params.groupId, 'settlement_created');
       res.status(201).json({ settlement });
     } catch (err) {
@@ -289,10 +327,11 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/groups/:groupId/settlements/:settlementId/verify', (req, res, next) => {
+  app.post('/api/groups/:groupId/settlements/:settlementId/verify', async (req, res, next) => {
     try {
-      const user = getCurrentUser(req);
-      const settlement = db.verifySettlement(
+      const user = await getCurrentUser(req);
+      await db.assertUserCanAccessGroup(req.params.groupId, user);
+      const settlement = await db.verifySettlement(
         req.params.groupId,
         req.params.settlementId,
         user
@@ -304,11 +343,12 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/groups/:groupId/settlements/:settlementId/reject', (req, res, next) => {
+  app.post('/api/groups/:groupId/settlements/:settlementId/reject', async (req, res, next) => {
     try {
-      const user = getCurrentUser(req);
+      const user = await getCurrentUser(req);
+      await db.assertUserCanAccessGroup(req.params.groupId, user);
       const { reason } = (req.body ?? {}) as { reason?: string };
-      const settlement = db.rejectSettlement(
+      const settlement = await db.rejectSettlement(
         req.params.groupId,
         req.params.settlementId,
         reason,
@@ -321,9 +361,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.delete('/api/groups/:groupId/settlements/:settlementId', (req, res, next) => {
+  app.delete('/api/groups/:groupId/settlements/:settlementId', async (req, res, next) => {
     try {
-      db.deleteSettlement(req.params.groupId, req.params.settlementId);
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      await db.deleteSettlement(req.params.groupId, req.params.settlementId);
       broadcast(req.params.groupId, 'settlement_deleted');
       res.status(204).send();
     } catch (err) {
@@ -331,9 +372,10 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.get('/api/groups/:groupId/export.csv', (req, res, next) => {
+  app.get('/api/groups/:groupId/export.csv', async (req, res, next) => {
     try {
-      const detail = db.getGroupDetail(req.params.groupId);
+      await db.assertUserCanAccessGroup(req.params.groupId, await getCurrentUser(req));
+      const detail = await db.getGroupDetail(req.params.groupId);
       const memberMap = new Map(detail.members.map((m) => [m.id, m.name]));
       const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
 
@@ -399,17 +441,42 @@ export function createApiApp(db: SplitSmartDB) {
     }
   });
 
-  app.post('/api/demo/reset', (_req, res, next) => {
+  app.post('/api/ai/trip-plan', async (req, res, next) => {
     try {
-      db.db.exec('DELETE FROM groups;');
-      const activeGroup = db.seedDemoData();
-      res.json({ groups: db.listGroups(null), activeGroup });
+      const user = await getCurrentUser(req);
+      if (!user) {
+        throw new AuthError('Please sign in first to use the AI Trip Planner.');
+      }
+      const plan = await generateTripPlan(req.body ?? {});
+      res.json(plan);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/demo/reset', async (req, res, next) => {
+    try {
+      const user = await getCurrentUser(req);
+      if (!user) throw new AuthError('Please sign in first.');
+      const result = await db.resetDemoData(user.id);
+      res.json(result);
     } catch (err) {
       next(err);
     }
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (
+      typeof err === 'object' &&
+      err !== null &&
+      'type' in err &&
+      (err as { type?: string }).type === 'entity.too.large'
+    ) {
+      res.status(413).json({
+        error: 'Uploaded image is too large. Please try a smaller photo.',
+      });
+      return;
+    }
     if (err instanceof SplitValidationError) {
       res.status(400).json({ error: err.message });
       return;

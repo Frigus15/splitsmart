@@ -33,7 +33,7 @@ export function AnalyticsPanel({ detail }: { detail: GroupDetail }) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {/* Category Spend Breakdown */}
-      <section className="rounded-2xl border border-[#e7e5df] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="min-w-0 rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
         <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
           {t.spendingByCategory}
         </h3>
@@ -85,9 +85,9 @@ export function AnalyticsPanel({ detail }: { detail: GroupDetail }) {
       </section>
 
       {/* Interactive SVG Debt Graph */}
-      <section className="rounded-2xl border border-[#e7e5df] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between gap-2">
-          <div>
+      <section className="min-w-0 rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               {t.cashFlowGraph}
             </h3>
@@ -105,7 +105,7 @@ export function AnalyticsPanel({ detail }: { detail: GroupDetail }) {
         <div className="mt-3 flex justify-center">
           <svg
             viewBox="0 0 330 296"
-            className="h-64 w-full max-w-[350px]"
+            className="h-56 w-full max-w-[330px] sm:h-64 sm:max-w-[350px]"
             role="img"
             aria-label="Debt flow graph"
           >
@@ -238,24 +238,24 @@ export function AnalyticsPanel({ detail }: { detail: GroupDetail }) {
       </section>
 
       {/* Daily Spend Trend */}
-      <section className="rounded-2xl border border-[#e7e5df] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="min-w-0 rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
         <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
           {t.dailySpendTrend}
         </h3>
-        <div className="mt-4 flex h-36 items-end gap-2">
+        <div className="mt-4 flex h-36 items-end gap-1 sm:gap-2">
           {ledger.dailyTotals.length === 0 ? (
             <div className="w-full py-10 text-center text-xs text-slate-400">
               {t.noExpensesYet}
             </div>
           ) : (
-            ledger.dailyTotals.map((d) => {
+            ledger.dailyTotals.slice(-8).map((d) => {
               const hPct = Math.max(10, Math.round((d.amountPaise / maxDaily) * 100));
               return (
                 <div
                   key={d.date}
-                  className="group flex flex-1 flex-col items-center gap-1.5"
+                  className="group flex min-w-0 flex-1 flex-col items-center gap-1.5"
                 >
-                  <span className="text-[10px] font-semibold text-slate-600 tabular-nums opacity-80 group-hover:opacity-100 dark:text-slate-300">
+                  <span className="max-w-full truncate text-[9px] font-semibold text-slate-600 tabular-nums opacity-80 group-hover:opacity-100 sm:text-[10px] dark:text-slate-300">
                     {formatRupees(d.amountPaise)}
                   </span>
                   <div className="flex h-24 w-full items-end justify-center">
@@ -264,7 +264,7 @@ export function AnalyticsPanel({ detail }: { detail: GroupDetail }) {
                       style={{ height: `${hPct}%` }}
                     />
                   </div>
-                  <span className="text-[10px] text-slate-400 tabular-nums">
+                  <span className="max-w-full truncate text-[9px] text-slate-400 tabular-nums sm:text-[10px]">
                     {d.date.slice(5)}
                   </span>
                 </div>
@@ -275,7 +275,7 @@ export function AnalyticsPanel({ detail }: { detail: GroupDetail }) {
       </section>
 
       {/* Paid vs Fair Share */}
-      <section className="rounded-2xl border border-[#e7e5df] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <section className="min-w-0 rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs sm:p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             {t.paidVsShareTitle}

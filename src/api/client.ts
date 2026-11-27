@@ -3,11 +3,14 @@ import type {
   ExpensePayload,
   Group,
   GroupDetail,
+  GroupMode,
   GroupSummary,
   Member,
   OcrBillResult,
   Settlement,
   SettlementStatus,
+  TripPlanRequest,
+  TripPlanResponse,
   User,
 } from '../../shared/types.ts';
 
@@ -83,6 +86,7 @@ export const api = {
     name: string;
     emoji?: string;
     budgetPaise?: number | null;
+    groupMode?: GroupMode;
     members: Array<{ name: string; upiId?: string }>;
   }) =>
     request<GroupDetail>('/api/groups', {
@@ -92,7 +96,13 @@ export const api = {
 
   updateGroup: (
     groupId: string,
-    payload: { name?: string; emoji?: string; budgetPaise?: number | null }
+    payload: {
+      name?: string;
+      emoji?: string;
+      budgetPaise?: number | null;
+      groupMode?: GroupMode;
+      leaderMemberId?: string | null;
+    }
   ) =>
     request<{ group: Group }>(`/api/groups/${groupId}`, {
       method: 'PATCH',
@@ -190,6 +200,12 @@ export const api = {
     request<OcrBillResult>('/api/ocr', {
       method: 'POST',
       body: JSON.stringify({ imageBase64 }),
+    }),
+
+  planTrip: (payload: TripPlanRequest) =>
+    request<TripPlanResponse>('/api/ai/trip-plan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };
 

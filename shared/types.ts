@@ -12,6 +12,8 @@ export type Recurrence = 'none' | 'weekly' | 'monthly';
 
 export type SettlementStatus = 'pending' | 'verified' | 'rejected';
 
+export type GroupMode = 'standard' | 'pool';
+
 export const CATEGORY_META: Record<
   ExpenseCategory,
   { label: string; color: string; bg: string }
@@ -40,6 +42,8 @@ export interface Group {
   emoji: string;
   currency: 'INR';
   budgetPaise: number | null;
+  groupMode: GroupMode;
+  leaderMemberId: string | null;
   createdByUserId: string | null;
   createdAt: string;
 }
@@ -75,6 +79,7 @@ export interface BillItem {
   id: string;
   name: string;
   qty: number;
+  unitPricePaise?: number;
   amountPaise: number;
   memberIds: string[];
 }
@@ -166,6 +171,8 @@ export interface DebtTransfer {
 
 export interface GroupLedger {
   totalSpentPaise: number;
+  poolBudgetPaise: number;
+  poolRemainingPaise: number;
   totalSettledPaise: number;
   pendingVerificationPaise: number;
   outstandingPaise: number;
@@ -189,9 +196,73 @@ export interface GroupDetail {
 export interface OcrBillResult {
   rawText: string;
   titleSuggestion: string;
-  items: Array<{ name: string; qty: number; amountPaise: number }>;
+  items: Array<{
+    name: string;
+    qty: number;
+    unitPricePaise: number;
+    amountPaise: number;
+  }>;
   taxPaise: number;
   tipPaise: number;
   discountPaise: number;
   totalPaise: number;
+}
+
+export type TripStyle = 'budget' | 'balanced' | 'comfort' | 'adventure' | 'chill';
+
+export interface TripPlanRequest {
+  destination: string;
+  budgetPaise: number;
+  travellers: number;
+  days: number;
+  originCity?: string;
+  style?: TripStyle;
+  notes?: string;
+}
+
+export interface TripBudgetCategory {
+  category: ExpenseCategory;
+  label: string;
+  totalPaise: number;
+  perPersonPaise: number;
+  sharePercent: number;
+  tip: string;
+}
+
+export interface TripDayPlan {
+  day: number;
+  title: string;
+  activities: Array<{
+    time: 'Morning' | 'Afternoon' | 'Evening';
+    title: string;
+    detail: string;
+    estimatedCostPaise: number;
+    category: ExpenseCategory;
+  }>;
+  dayTotalPaise: number;
+}
+
+export interface TripPlanResponse {
+  source: 'gemini' | 'smart-engine';
+  destination: string;
+  suggestedEmoji: string;
+  summary: string;
+  feasibility: 'comfortable' | 'balanced' | 'tight';
+  feasibilityNote: string;
+  days: number;
+  travellers: number;
+  totalBudgetPaise: number;
+  estimatedTotalPaise: number;
+  perPersonPaise: number;
+  perPersonPerDayPaise: number;
+  recommendedTier: string;
+  budgetBreakdown: TripBudgetCategory[];
+  itinerary: TripDayPlan[];
+  moneySavingTips: string[];
+  recommendedDestinations: Array<{
+    name: string;
+    emoji: string;
+    reason: string;
+    estimatedTotalPaise: number;
+  }>;
 }

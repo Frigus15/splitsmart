@@ -20,7 +20,11 @@ export function BalancePanel({
 }) {
   const { t } = useI18n();
   const [viewMode, setViewMode] = useState<'simplified' | 'raw'>('simplified');
-  const { members, settlements, ledger } = detail;
+  const { group, members, settlements, ledger } = detail;
+  const isPoolMode = group.groupMode === 'pool';
+  const leaderMember = isPoolMode
+    ? members.find((m) => m.id === group.leaderMemberId) ?? members[0]
+    : null;
   const memberMap = new Map<string, Member>(members.map((m) => [m.id, m]));
   const maxAbsNet = Math.max(
     1,
@@ -33,6 +37,128 @@ export function BalancePanel({
   const pendingSettlements = settlements.filter((s) => s.status === 'pending');
   const transfers =
     viewMode === 'simplified' ? ledger.simplifiedTransfers : ledger.rawTransfers;
+  const poolWithinBudget = isPoolMode && ledger.poolRemainingPaise >= 0;
+
+  if (isPoolMode) {
+    const perMemberUpfrontPaise =
+      members.length > 0 ? Math.round(ledger.poolBudgetPaise / members.length) : 0;
+    const usedPct =
+      ledger.poolBudgetPaise > 0
+        ? Math.min(100, Math.round((ledger.totalSpentPaise / ledger.poolBudgetPaise) * 100))
+        : 0;
+
+    return (
+      <div className="space-y-4">
+        {/* Trip Budget Pool Balance */}
+        <section className="rounded-2xl border border-[#e7e5df] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {t.poolRemainingTitle}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {poolWithinBudget
+                  ? t.poolActiveDesc(
+                      formatRupees(ledger.poolRemainingPaise),
+                      leaderMember?.name ?? 'Leader'
+                    )
+                  : t.poolOverBudgetDesc(formatRupees(Math.abs(ledger.poolRemainingPaise)))}
+              </p>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                poolWithinBudget
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                  : 'bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+              }`}
+            >
+              {usedPct}% {t.usedLabel}
+            </span>
+          </div>
+
+          <div
+            className={`mt-4 flex items-center gap-3 rounded-xl border p-4 ${
+              poolWithinBudget
+                ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : 'border-rose-200 bg-rose-50/70 text-rose-900 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200'
+            }`}
+          >
+            <CheckCircle2
+              className={`h-5 w-5 shrink-0 ${
+                poolWithinBudget
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            />
+            <div>
+              <div className="text-sm font-semibold">{t.poolActiveTitle}</div>
+              <div className="text-xs font-medium tabular-nums opacity-90">
+                {formatRupees(ledger.poolRemainingPaise)} ·{' '}
+                {t.poolStartingTotal(formatRupees(ledger.poolBudgetPaise))}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                poolWithinBudget ? 'bg-[#0d6e5c]' : 'bg-rose-500'
+              }`}
+              style={{ width: `${Math.max(0, usedPct)}%` }}
+            />
+          </div>
+        </section>
+
+        {/* Travellers & Upfront Contribution to Leader */}
+        <section className="rounded-2xl border border-[#e7e5df] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            {t.poolTravellersTitle}
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {t.poolTravellersSubtitle(
+              formatRupees(perMemberUpfrontPaise),
+              leaderMember?.name ?? 'Leader'
+            )}
+          </p>
+
+          <div className="mt-4 space-y-2.5">
+            {members.map((m) => {
+              const bal = ledger.balances.find((b) => b.memberId === m.id);
+              const isLeader = leaderMember?.id === m.id;
+              return (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-3 py-2.5 dark:border-slate-800 dark:bg-slate-800/50"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Avatar member={m} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {m.name}
+                        </span>
+                        {isLeader && (
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                            {t.poolLeaderBadge(m.name)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                        {t.pooledLabel}: {formatRupees(bal?.paidPaise ?? perMemberUpfrontPaise)}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                    {t.poolCoveredBadge}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

@@ -6,6 +6,16 @@
     font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
 
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     background-color: #f6f5f1;
     color: #0f172a;
@@ -20,6 +30,66 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+@keyframes aiRobotIdle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes aiRobotArmWave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  12% {
+    transform: rotate(-16deg);
+  }
+  26% {
+    transform: rotate(10deg);
+  }
+  40% {
+    transform: rotate(-15deg);
+  }
+  54% {
+    transform: rotate(8deg);
+  }
+  68% {
+    transform: rotate(-12deg);
+  }
+  82% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes aiSpeechBob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.ai-robot-idle {
+  animation: aiRobotIdle 3s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ai-robot-arm-wave {
+  animation: aiRobotArmWave 2.4s ease-in-out infinite;
+  transform-origin: 27.67% 57.28%;
+  will-change: transform;
+}
+
+.ai-speech-bob {
+  animation: aiSpeechBob 2.4s ease-in-out infinite;
 }
 
 ::-webkit-scrollbar {

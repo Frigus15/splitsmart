@@ -34,6 +34,10 @@ export function SummaryStrip({
     group.budgetPaise ? formatRupeesInput(group.budgetPaise) : ''
   );
 
+  const isPoolMode = group.groupMode === 'pool';
+  const leaderMember = isPoolMode
+    ? members.find((m) => m.id === group.leaderMemberId) ?? members[0]
+    : null;
   const allSettled = ledger.outstandingPaise === 0;
   const viewingMember = members.find((m) => m.id === viewingMemberId);
   const viewingBalance = viewingMemberId
@@ -41,25 +45,40 @@ export function SummaryStrip({
     : null;
 
   const budgetPaise = group.budgetPaise ?? 0;
+  const poolRemainingPaise = isPoolMode ? ledger.poolRemainingPaise : 0;
+  const poolLeftPct =
+    budgetPaise > 0
+      ? Math.max(0, Math.min(100, Math.round((poolRemainingPaise / budgetPaise) * 100)))
+      : 0;
   const budgetPct =
     budgetPaise > 0 ? Math.round((ledger.totalSpentPaise / budgetPaise) * 100) : 0;
   const overBudget = budgetPaise > 0 && ledger.totalSpentPaise > budgetPaise;
   const qrOrUpiReadyCount = members.filter(
     (m) => m.qrImage || m.upiId.includes('@')
   ).length;
+  const perMemberUpfrontPaise =
+    isPoolMode && members.length > 0 ? Math.round(budgetPaise / members.length) : 0;
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {/* Total Spend & Budget Card */}
+      {/* Total Spend / Remaining Pool Balance Card */}
       <div className="rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-          <span>{t.totalGroupSpend}</span>
+          <span>{isPoolMode ? t.poolRemainingTitle : t.totalGroupSpend}</span>
           <span className="rounded-lg bg-slate-100 p-1.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
             <IndianRupee className="h-3.5 w-3.5" />
           </span>
         </div>
-        <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-          {formatRupees(ledger.totalSpentPaise)}
+        <div
+          className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${
+            isPoolMode && poolRemainingPaise < 0
+              ? 'text-rose-600 dark:text-rose-400'
+              : isPoolMode
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : 'text-slate-900 dark:text-slate-100'
+          }`}
+        >
+          {formatRupees(isPoolMode ? poolRemainingPaise : ledger.totalSpentPaise)}
         </div>
 
         {editingBudget ? (
@@ -107,6 +126,8 @@ export function SummaryStrip({
               >
                 {overBudget
                   ? t.overBudget
+                  : isPoolMode
+                  ? `${poolLeftPct}% ${t.poolStartingTotal(formatRupees(budgetPaise))}`
                   : `${budgetPct}% ${t.budgetOf(formatRupees(budgetPaise))}`}
               </span>
               <button
@@ -126,11 +147,15 @@ export function SummaryStrip({
                 className={`h-full rounded-full transition-all ${
                   overBudget
                     ? 'bg-rose-500'
+                    : isPoolMode
+                    ? poolLeftPct <= 15
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
                     : budgetPct >= 85
                     ? 'bg-amber-500'
                     : 'bg-emerald-500'
                 }`}
-                style={{ width: `${Math.min(100, budgetPct)}%` }}
+                style={{ width: `${isPoolMode ? poolLeftPct : Math.min(100, budgetPct)}%` }}
               />
             </div>
           </div>
@@ -151,11 +176,15 @@ export function SummaryStrip({
         )}
       </div>
 
-      {/* Pending / Personal Net Card */}
+      {/* Pending / Personal Net / Deducted Card */}
       <div className="rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
           <span>
-            {viewingMember ? t.personalNet(viewingMember.name) : t.pendingToSettle}
+            {isPoolMode
+              ? t.poolDeductedLabel
+              : viewingMember
+              ? t.personalNet(viewingMember.name)
+              : t.pendingToSettle}
           </span>
           <span
             className={`rounded-lg p-1.5 ${
@@ -172,7 +201,17 @@ export function SummaryStrip({
           </span>
         </div>
 
-        {viewingBalance ? (
+        {isPoolMode ? (
+          <>
+            <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+              {formatRupees(ledger.totalSpentPaise)}
+            </div>
+            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {t.expensesLogged(expenses.length)}
+              {leaderMember ? ` · ${t.poolLeaderBadge(leaderMember.name)}` : ''}
+            </div>
+          </>
+        ) : viewingBalance ? (
           <>
             <div
               className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${
@@ -219,28 +258,55 @@ export function SummaryStrip({
         )}
       </div>
 
-      {/* Debt Optimizer Card */}
+      {/* Debt Optimizer / Trip Contributions Card */}
       <div className="rounded-2xl border border-[#e7e5df] bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-          <span>{t.debtOptimizer}</span>
+          <span>
+            {isPoolMode
+              ? leaderMember
+                ? t.poolLeaderBadge(leaderMember.name)
+                : t.tripGroupTag
+              : t.debtOptimizer}
+          </span>
           <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
             <ArrowRightLeft className="h-3.5 w-3.5" />
           </span>
         </div>
-        <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-          {t.transfersCount(ledger.simplifiedTransfers.length)}
-        </div>
-        <div className="mt-1 text-xs">
-          {ledger.transfersSaved > 0 ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-              {t.savedPayments(ledger.transfersSaved, ledger.rawTransfers.length)}
-            </span>
-          ) : (
-            <span className="text-slate-500 dark:text-slate-400">
-              {t.minCashFlowActive}
-            </span>
-          )}
-        </div>
+        {isPoolMode ? (
+          <>
+            <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+              {formatRupees(perMemberUpfrontPaise)}
+            </div>
+            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {poolRemainingPaise >= 0 ? (
+                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                  {t.poolPerMemberContributed(formatRupees(perMemberUpfrontPaise))}
+                </span>
+              ) : (
+                <span className="font-semibold text-rose-600 dark:text-rose-400">
+                  {t.overBudget}
+                </span>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+              {t.transfersCount(ledger.simplifiedTransfers.length)}
+            </div>
+            <div className="mt-1 text-xs">
+              {ledger.transfersSaved > 0 ? (
+                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                  {t.savedPayments(ledger.transfersSaved, ledger.rawTransfers.length)}
+                </span>
+              ) : (
+                <span className="text-slate-500 dark:text-slate-400">
+                  {t.minCashFlowActive}
+                </span>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Members & QR/UPI Card */}

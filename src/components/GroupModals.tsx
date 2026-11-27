@@ -19,9 +19,11 @@ import { Avatar } from './Avatar.tsx';
 const GROUP_EMOJIS = ['🌴', '🏠', '🍕', '✈️', '🚀', '🏕️', '🎉', '💸'];
 
 export function CreateGroupModal({
+  currentUserName,
   onClose,
   onCreate,
 }: {
+  currentUserName?: string;
   onClose: () => void;
   onCreate: (payload: {
     name: string;
@@ -34,7 +36,9 @@ export function CreateGroupModal({
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('🌴');
   const [budgetStr, setBudgetStr] = useState('');
-  const [memberNames, setMemberNames] = useState(['Aarav', 'Diya', 'Rohan']);
+  const [memberNames, setMemberNames] = useState(() =>
+    currentUserName?.trim() ? [currentUserName.trim(), ''] : ['', '']
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,7 +48,7 @@ export function CreateGroupModal({
       .map((n) => n.trim())
       .filter(Boolean)
       .map((n) => ({ name: n }));
-    if (cleanedMembers.length < 2) {
+    if (cleanedMembers.length < 1) {
       setError(t.minMembersError);
       return;
     }
@@ -67,9 +71,9 @@ export function CreateGroupModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 backdrop-blur-xs sm:p-4">
       <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[#e7e5df] bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-[#e7e5df] px-6 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-[#e7e5df] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-slate-800">
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
             {t.newGroupTitle}
           </h2>
@@ -162,9 +166,9 @@ export function CreateGroupModal({
                       setMemberNames(next);
                     }}
                     placeholder={t.personPlaceholder(idx + 1)}
-                    className="flex-1 rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-3 py-2 text-xs focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="min-w-0 flex-1 rounded-xl border border-[#e7e5df] bg-[#fbfaf7] px-3 py-2 text-xs focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
-                  {memberNames.length > 2 && (
+                  {memberNames.length > 1 && (
                     <button
                       type="button"
                       onClick={() =>
@@ -246,9 +250,9 @@ export function JoinGroupModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 backdrop-blur-xs sm:p-4">
       <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[#e7e5df] bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-[#e7e5df] px-6 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-[#e7e5df] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               <KeyRound className="h-5 w-5" />
@@ -395,9 +399,9 @@ export function MembersModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 backdrop-blur-xs sm:p-4">
       <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-[#e7e5df] bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between border-b border-[#e7e5df] px-6 py-4 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-[#e7e5df] px-4 py-3.5 sm:px-6 sm:py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Users className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
@@ -413,7 +417,7 @@ export function MembersModal({
           </button>
         </div>
 
-        <div className="space-y-4 px-6 py-5">
+        <div className="space-y-4 px-4 py-4 sm:px-6 sm:py-5">
           <form
             onSubmit={handleAdd}
             className="space-y-2 rounded-2xl border border-[#e7e5df] bg-[#fbfaf7] p-3 dark:border-slate-800 dark:bg-slate-800/50"
@@ -497,7 +501,7 @@ export function MembersModal({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
                     <input
                       type="text"
                       value={draft}
@@ -505,7 +509,7 @@ export function MembersModal({
                         setUpiDrafts({ ...upiDrafts, [m.id]: e.target.value })
                       }
                       placeholder="name@okicici"
-                      className="w-32 rounded-lg border border-slate-200 bg-[#fbfaf7] px-2 py-1 font-mono text-[11px] focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-[#fbfaf7] px-2 py-1 font-mono text-[11px] focus:border-emerald-500 focus:outline-none sm:w-32 sm:flex-initial dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     />
                     {dirty && (
                       <button

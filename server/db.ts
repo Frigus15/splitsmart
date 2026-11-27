@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -10,6 +10,7 @@ import type {
   ExpensePayload,
   Group,
   GroupDetail,
+  GroupMode,
   GroupSummary,
   Member,
   Recurrence,
@@ -24,67 +25,28 @@ import {
   computeGroupLedger,
   formatRupees,
 } from '../shared/splitEngine.ts';
+import {
+  AVATAR_COLORS,
+  AuthError,
+  ConflictError,
+  NotFoundError,
+  buildInitialGroupMembers,
+  generateGroupCode,
+  hashPassword,
+  verifyPassword,
+  type SplitSmartStore,
+  type StoreSnapshot,
+  type StoredSession,
+  type StoredUser,
+} from './store.ts';
 
-export const AVATAR_COLORS = [
-  '#0d9488',
-  '#ea580c',
-  '#4f46e5',
-  '#db2777',
-  '#0284c7',
-  '#65a30d',
-  '#9333ea',
-  '#d97706',
-];
+export { AVATAR_COLORS, AuthError, ConflictError, NotFoundError };
 
-export class ConflictError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ConflictError';
-  }
-}
-
-export class NotFoundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'NotFoundError';
-  }
-}
-
-export class AuthError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AuthError';
-  }
-}
-
-function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString('hex');
-  const hash = scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
-}
-
-function verifyPassword(password: string, stored: string): boolean {
-  const [salt, keyHex] = stored.split(':');
-  if (!salt || !keyHex) return false;
-  const keyBuf = Buffer.from(keyHex, 'hex');
-  const derived = scryptSync(password, salt, 64);
-  if (keyBuf.length !== derived.length) return false;
-  return timingSafeEqual(keyBuf, derived);
-}
-
-function generateGroupCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 4; i++) {
-    suffix += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return `SS-${suffix}`;
-}
-
-export class SplitSmartDB {
+export class SplitSmartDB implements SplitSmartStore {
+  readonly backend = 'sqlite' as const;
   readonly db: DatabaseSync;
 
-  constructor(dbPath?: string) {
+  constructor(dbPath?: string, options?: { skipSeed?: boolean }) {
     const resolvedPath =
       dbPath ??
       process.env.SPLITSMART_DB_PATH ??
@@ -100,7 +62,9 @@ export class SplitSmartDB {
       this.db.exec('PRAGMA journal_mode = WAL;');
     }
     this.migrate();
-    this.seedIfEmpty();
+    if (!options?.skipSeed) {
+      this.seedIfEmpty();
+    }
   }
 
   close(): void {
@@ -166,6 +130,8 @@ export class SplitSmartDB {
         emoji TEXT NOT NULL DEFAULT '💸',
         currency TEXT NOT NULL DEFAULT 'INR',
         budget_paise INTEGER,
+        group_mode TEXT NOT NULL DEFAULT 'standard',
+        leader_member_id TEXT,
         created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
         created_at TEXT NOT NULL
       );
@@ -239,6 +205,8 @@ export class SplitSmartDB {
     const alterCols: Array<[string, string, string]> = [
       ['groups', 'group_code', 'ALTER TABLE groups ADD COLUMN group_code TEXT;'],
       ['groups', 'budget_paise', 'ALTER TABLE groups ADD COLUMN budget_paise INTEGER;'],
+      ['groups', 'group_mode', "ALTER TABLE groups ADD COLUMN group_mode TEXT NOT NULL DEFAULT 'standard';"],
+      ['groups', 'leader_member_id', 'ALTER TABLE groups ADD COLUMN leader_member_id TEXT;'],
       ['groups', 'created_by_user_id', 'ALTER TABLE groups ADD COLUMN created_by_user_id TEXT;'],
       ['members', 'user_id', 'ALTER TABLE members ADD COLUMN user_id TEXT;'],
       ['members', 'upi_id', "ALTER TABLE members ADD COLUMN upi_id TEXT NOT NULL DEFAULT '';"],
@@ -489,16 +457,19 @@ export class SplitSmartDB {
     const rohanUid = ensureDemoUser('Rohan', 'rohan@splitsmart.in', 'rohan@ybl');
     const meeraUid = ensureDemoUser('Meera', 'meera@splitsmart.in', 'meera@oksbi');
 
-    const flat = this.createGroup({
-      name: 'Flat 302 Bills',
-      emoji: '🏠',
-      budgetPaise: 1000000,
-      members: [
-        { name: 'Rohan', upiId: 'rohan@ybl', userId: rohanUid },
-        { name: 'Vikram', upiId: 'vikram@okicici' },
-        { name: 'Neha', upiId: 'neha@okaxis' },
-      ],
-    });
+    const flat = this.createGroup(
+      {
+        name: 'Flat 302 Bills',
+        emoji: '🏠',
+        budgetPaise: 1000000,
+        members: [
+          { name: 'Rohan', upiId: 'rohan@ybl', userId: rohanUid },
+          { name: 'Vikram', upiId: 'vikram@okicici' },
+          { name: 'Neha', upiId: 'neha@okaxis' },
+        ],
+      },
+      this.getUserById(rohanUid)!
+    );
     const [rohan2, vikram, neha] = flat.members;
 
     this.createExpense(flat.group.id, {
@@ -530,17 +501,20 @@ export class SplitSmartDB {
       ],
     });
 
-    const goa = this.createGroup({
-      name: 'Goa Hackathon Trip',
-      emoji: '🌴',
-      budgetPaise: 2500000,
-      members: [
-        { name: 'Aarav', upiId: 'aarav@okicici', userId: aaravUid },
-        { name: 'Diya', upiId: 'diya@okaxis', userId: diyaUid },
-        { name: 'Rohan', upiId: 'rohan@ybl', userId: rohanUid },
-        { name: 'Meera', upiId: 'meera@oksbi', userId: meeraUid },
-      ],
-    });
+    const goa = this.createGroup(
+      {
+        name: 'Goa Hackathon Trip',
+        emoji: '🌴',
+        budgetPaise: 2500000,
+        members: [
+          { name: 'Aarav', upiId: 'aarav@okicici', userId: aaravUid },
+          { name: 'Diya', upiId: 'diya@okaxis', userId: diyaUid },
+          { name: 'Rohan', upiId: 'rohan@ybl', userId: rohanUid },
+          { name: 'Meera', upiId: 'meera@oksbi', userId: meeraUid },
+        ],
+      },
+      this.getUserById(aaravUid)!
+    );
     const [aarav, diya, rohan, meera] = goa.members;
 
     this.createExpense(goa.group.id, {
@@ -637,40 +611,33 @@ export class SplitSmartDB {
   }
 
   listGroups(userId?: string | null): GroupSummary[] {
-    const query = userId
-      ? `
-        SELECT
-          g.*,
-          (SELECT COUNT(*) FROM members m WHERE m.group_id = g.id) AS member_count,
-          (SELECT COUNT(*) FROM expenses e WHERE e.group_id = g.id) AS expense_count,
-          (SELECT COALESCE(SUM(e.amount_paise), 0) FROM expenses e WHERE e.group_id = g.id) AS total_spent_paise,
-          (SELECT COUNT(*) FROM settlements s WHERE s.group_id = g.id AND s.status = 'pending') AS pending_verifications
-        FROM groups g
-        WHERE g.created_by_user_id = ?
-           OR EXISTS (SELECT 1 FROM members m WHERE m.group_id = g.id AND m.user_id = ?)
-           OR g.created_by_user_id IS NULL
-        ORDER BY g.created_at DESC, g.rowid DESC
-      `
-      : `
-        SELECT
-          g.*,
-          (SELECT COUNT(*) FROM members m WHERE m.group_id = g.id) AS member_count,
-          (SELECT COUNT(*) FROM expenses e WHERE e.group_id = g.id) AS expense_count,
-          (SELECT COALESCE(SUM(e.amount_paise), 0) FROM expenses e WHERE e.group_id = g.id) AS total_spent_paise,
-          (SELECT COUNT(*) FROM settlements s WHERE s.group_id = g.id AND s.status = 'pending') AS pending_verifications
-        FROM groups g
-        WHERE g.created_by_user_id IS NULL
-        ORDER BY g.created_at DESC, g.rowid DESC
-      `;
+    if (!userId) {
+      return [];
+    }
+
+    const query = `
+      SELECT
+        g.*,
+        (SELECT COUNT(*) FROM members m WHERE m.group_id = g.id) AS member_count,
+        (SELECT COUNT(*) FROM expenses e WHERE e.group_id = g.id) AS expense_count,
+        (SELECT COALESCE(SUM(e.amount_paise), 0) FROM expenses e WHERE e.group_id = g.id) AS total_spent_paise,
+        (SELECT COUNT(*) FROM settlements s WHERE s.group_id = g.id AND s.status = 'pending') AS pending_verifications
+      FROM groups g
+      WHERE g.created_by_user_id = ?
+         OR EXISTS (SELECT 1 FROM members m WHERE m.group_id = g.id AND m.user_id = ?)
+      ORDER BY g.created_at DESC, g.rowid DESC
+    `;
 
     const stmt = this.db.prepare(query);
-    const rows = (userId ? stmt.all(userId, userId) : stmt.all()) as Array<{
+    const rows = stmt.all(userId, userId) as Array<{
       id: string;
       group_code: string;
       name: string;
       emoji: string;
       currency: 'INR';
       budget_paise: number | null;
+      group_mode: GroupMode;
+      leader_member_id: string | null;
       created_by_user_id: string | null;
       created_at: string;
       member_count: number;
@@ -686,6 +653,8 @@ export class SplitSmartDB {
       emoji: r.emoji,
       currency: 'INR',
       budgetPaise: r.budget_paise ?? null,
+      groupMode: r.group_mode === 'pool' ? 'pool' : 'standard',
+      leaderMemberId: r.leader_member_id ?? null,
       createdByUserId: r.created_by_user_id ?? null,
       createdAt: r.created_at,
       memberCount: r.member_count,
@@ -693,6 +662,25 @@ export class SplitSmartDB {
       totalSpentPaise: r.total_spent_paise,
       pendingVerifications: r.pending_verifications ?? 0,
     }));
+  }
+
+  assertUserCanAccessGroup(groupId: string, user: User | null): void {
+    if (!user) {
+      throw new AuthError('Please sign in first.');
+    }
+    const row = this.db
+      .prepare('SELECT id, created_by_user_id FROM groups WHERE id = ?')
+      .get(groupId) as { id: string; created_by_user_id: string | null } | undefined;
+    if (!row) {
+      throw new NotFoundError('Group not found.');
+    }
+    if (row.created_by_user_id === user.id) return;
+    const memberRow = this.db
+      .prepare('SELECT id FROM members WHERE group_id = ? AND user_id = ? LIMIT 1')
+      .get(groupId, user.id);
+    if (!memberRow) {
+      throw new AuthError('Sign in as a group member or join with the Group ID first.');
+    }
   }
 
   getGroupDetailByCode(code: string): GroupDetail {
@@ -712,6 +700,9 @@ export class SplitSmartDB {
     upiId?: string,
     user?: User | null
   ): { detail: GroupDetail; member: Member | null; added: boolean } {
+    if (!user) {
+      throw new AuthError('Please sign in first to join a group.');
+    }
     const detail = this.getGroupDetailByCode(code);
     const effectiveName = (memberName?.trim() || user?.name?.trim() || '').trim();
     if (!effectiveName) {
@@ -765,6 +756,8 @@ export class SplitSmartDB {
           emoji: string;
           currency: 'INR';
           budget_paise: number | null;
+          group_mode: GroupMode;
+          leader_member_id: string | null;
           created_by_user_id: string | null;
           created_at: string;
         }
@@ -779,6 +772,8 @@ export class SplitSmartDB {
       emoji: gRow.emoji,
       currency: 'INR',
       budgetPaise: gRow.budget_paise ?? null,
+      groupMode: gRow.group_mode === 'pool' ? 'pool' : 'standard',
+      leaderMemberId: gRow.leader_member_id ?? null,
       createdByUserId: gRow.created_by_user_id ?? null,
       createdAt: gRow.created_at,
     };
@@ -933,7 +928,11 @@ export class SplitSmartDB {
       createdAt: a.created_at,
     }));
 
-    const ledger = computeGroupLedger(members, expenses, settlements);
+    const ledger = computeGroupLedger(members, expenses, settlements, {
+      groupMode: group.groupMode,
+      budgetPaise: group.budgetPaise,
+      leaderMemberId: group.leaderMemberId,
+    });
     return { group, members, expenses, settlements, activityLogs, ledger };
   }
 
@@ -942,10 +941,14 @@ export class SplitSmartDB {
       name: string;
       emoji?: string;
       budgetPaise?: number | null;
+      groupMode?: GroupMode;
       members?: Array<{ name: string; upiId?: string; qrImage?: string; userId?: string | null }>;
     },
     creatorUser?: User | null
   ): GroupDetail {
+    if (!creatorUser) {
+      throw new AuthError('Please sign in first to create a group.');
+    }
     const name = input.name?.trim();
     if (!name) throw new SplitValidationError('Group name is required.');
 
@@ -954,6 +957,10 @@ export class SplitSmartDB {
       input.budgetPaise && Number.isFinite(input.budgetPaise) && input.budgetPaise > 0
         ? Math.round(input.budgetPaise)
         : null;
+    const groupMode: GroupMode = input.groupMode === 'pool' ? 'pool' : 'standard';
+    if (groupMode === 'pool' && (!budgetPaise || budgetPaise <= 0)) {
+      throw new SplitValidationError('Pooled budget trip requires a budget greater than ₹0.');
+    }
     const groupId = randomUUID();
     const groupCode = this.generateUniqueGroupCode();
     const now = new Date().toISOString();
@@ -962,37 +969,16 @@ export class SplitSmartDB {
       'INSERT INTO members (id, group_id, user_id, name, upi_id, qr_image, avatar_color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
-    // Ensure signed-in creator is represented in initial members
-    const rawMembers = [...(input.members ?? [])];
-    if (
-      creatorUser &&
-      !rawMembers.some((m) => m.name.trim().toLowerCase() === creatorUser.name.toLowerCase())
-    ) {
-      rawMembers.unshift({
-        name: creatorUser.name,
-        upiId: creatorUser.upiId,
-        qrImage: creatorUser.qrImage,
-        userId: creatorUser.id,
-      });
-    } else if (creatorUser) {
-      const idx = rawMembers.findIndex(
-        (m) => m.name.trim().toLowerCase() === creatorUser.name.toLowerCase()
-      );
-      if (idx >= 0) {
-        rawMembers[idx] = {
-          ...rawMembers[idx],
-          userId: creatorUser.id,
-          upiId: rawMembers[idx].upiId || creatorUser.upiId,
-          qrImage: rawMembers[idx].qrImage || creatorUser.qrImage,
-        };
-      }
-    }
+    // Ensure signed-in creator is represented in initial members (first so they act as Pool Leader)
+    const rawMembers = buildInitialGroupMembers(input.members, creatorUser);
+
+    let leaderMemberId: string | null = null;
 
     this.db.exec('BEGIN');
     try {
       this.db
         .prepare(
-          'INSERT INTO groups (id, group_code, name, emoji, currency, budget_paise, created_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO groups (id, group_code, name, emoji, currency, budget_paise, group_mode, leader_member_id, created_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )
         .run(
           groupId,
@@ -1001,6 +987,8 @@ export class SplitSmartDB {
           emoji,
           'INR',
           budgetPaise,
+          groupMode,
+          null,
           creatorUser?.id ?? null,
           now
         );
@@ -1008,8 +996,12 @@ export class SplitSmartDB {
       rawMembers.forEach((m, idx) => {
         const mName = m.name.trim();
         if (!mName) return;
+        const memberId = randomUUID();
+        if (!leaderMemberId && (m.userId === creatorUser.id || idx === 0)) {
+          leaderMemberId = memberId;
+        }
         insertMemberStmt.run(
-          randomUUID(),
+          memberId,
           groupId,
           m.userId ?? null,
           mName,
@@ -1020,11 +1012,19 @@ export class SplitSmartDB {
         );
       });
 
+      if (leaderMemberId) {
+        this.db
+          .prepare('UPDATE groups SET leader_member_id = ? WHERE id = ?')
+          .run(leaderMemberId, groupId);
+      }
+
       this.logActivity(
         groupId,
         'group_created',
         creatorUser?.name ?? 'System',
-        `Group "${name}" (${groupCode}) created`
+        groupMode === 'pool'
+          ? `Planned pool trip "${name}" (${groupCode}) started with ${formatRupees(budgetPaise ?? 0)} balance`
+          : `Group "${name}" (${groupCode}) created`
       );
       this.db.exec('COMMIT');
     } catch (err) {
@@ -1037,9 +1037,16 @@ export class SplitSmartDB {
 
   updateGroup(
     groupId: string,
-    input: { name?: string; emoji?: string; budgetPaise?: number | null }
+    input: {
+      name?: string;
+      emoji?: string;
+      budgetPaise?: number | null;
+      groupMode?: GroupMode;
+      leaderMemberId?: string | null;
+    }
   ): Group {
-    const existing = this.getGroupDetail(groupId).group;
+    const detail = this.getGroupDetail(groupId);
+    const existing = detail.group;
     const nextName = input.name !== undefined ? input.name.trim() : existing.name;
     if (!nextName) throw new SplitValidationError('Group name is required.');
     const nextEmoji = input.emoji !== undefined ? input.emoji.trim() || '💸' : existing.emoji;
@@ -1049,16 +1056,28 @@ export class SplitSmartDB {
         : input.budgetPaise && input.budgetPaise > 0
         ? Math.round(input.budgetPaise)
         : null;
+    const nextMode: GroupMode =
+      input.groupMode !== undefined ? (input.groupMode === 'pool' ? 'pool' : 'standard') : existing.groupMode;
+    const nextLeaderId =
+      input.leaderMemberId !== undefined
+        ? input.leaderMemberId
+        : existing.leaderMemberId ?? detail.members[0]?.id ?? null;
+
+    if (nextMode === 'pool' && (!nextBudget || nextBudget <= 0)) {
+      throw new SplitValidationError('Pooled budget trip requires a budget greater than ₹0.');
+    }
 
     this.db
-      .prepare('UPDATE groups SET name = ?, emoji = ?, budget_paise = ? WHERE id = ?')
-      .run(nextName, nextEmoji, nextBudget, groupId);
+      .prepare('UPDATE groups SET name = ?, emoji = ?, budget_paise = ?, group_mode = ?, leader_member_id = ? WHERE id = ?')
+      .run(nextName, nextEmoji, nextBudget, nextMode, nextLeaderId, groupId);
 
     this.logActivity(
       groupId,
       'budget_updated',
       'Group',
-      nextBudget
+      nextMode === 'pool'
+        ? `Updated pool balance target to ${formatRupees(nextBudget ?? 0)}`
+        : nextBudget
         ? `Updated budget target to ${formatRupees(nextBudget)}`
         : 'Cleared group budget target'
     );
@@ -1612,5 +1631,64 @@ export class SplitSmartDB {
       this.getMemberName(existing.from_member_id),
       `Removed ${formatRupees(existing.amount_paise)} payment to ${this.getMemberName(existing.to_member_id)}`
     );
+  }
+
+  resetDemoData(userId: string): { groups: GroupSummary[]; activeGroup: GroupDetail } {
+    this.db.exec('DELETE FROM groups;');
+    const activeGroup = this.seedDemoData();
+    return { groups: this.listGroups(userId), activeGroup };
+  }
+
+  /** Exports all SQLite tables as plain domain objects for one-time migration into MongoDB. */
+  exportSnapshot(): StoreSnapshot {
+    const userRows = this.db.prepare('SELECT * FROM users').all() as Array<{
+      id: string;
+      name: string;
+      email: string;
+      password_hash: string;
+      upi_id: string;
+      qr_image: string;
+      created_at: string;
+    }>;
+    const users: StoredUser[] = userRows.map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      passwordHash: u.password_hash,
+      upiId: u.upi_id ?? '',
+      qrImage: u.qr_image ?? '',
+      createdAt: u.created_at,
+    }));
+
+    const sessionRows = this.db.prepare('SELECT * FROM sessions').all() as Array<{
+      token: string;
+      user_id: string;
+      expires_at: string;
+      created_at: string;
+    }>;
+    const sessions: StoredSession[] = sessionRows.map((s) => ({
+      token: s.token,
+      userId: s.user_id,
+      expiresAt: s.expires_at,
+      createdAt: s.created_at,
+    }));
+
+    const groupRows = this.db.prepare('SELECT id FROM groups').all() as Array<{ id: string }>;
+    const groups: Group[] = [];
+    const members: Member[] = [];
+    const expenses: Expense[] = [];
+    const settlements: Settlement[] = [];
+    const activityLogs: ActivityLogEntry[] = [];
+
+    for (const { id } of groupRows) {
+      const detail = this.getGroupDetail(id);
+      groups.push(detail.group);
+      members.push(...detail.members);
+      expenses.push(...detail.expenses);
+      settlements.push(...detail.settlements);
+      activityLogs.push(...detail.activityLogs);
+    }
+
+    return { users, sessions, groups, members, expenses, settlements, activityLogs };
   }
 }

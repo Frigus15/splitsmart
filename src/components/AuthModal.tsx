@@ -14,10 +14,12 @@ const DEMO_ACCOUNTS = [
 
 export function AuthModal({
   currentUser,
+  promptReason,
   onClose,
   onAuthChange,
 }: {
   currentUser: User | null;
+  promptReason?: string;
   onClose: () => void;
   onAuthChange: (user: User | null, toastMsg?: string) => Promise<void>;
 }) {
@@ -214,6 +216,12 @@ export function AuthModal({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {promptReason && (
+          <div className="mx-6 mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+            {promptReason}
+          </div>
+        )}
 
         <div className="px-6 pt-4">
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#e7e5df] bg-[#f6f5f1] p-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800">
