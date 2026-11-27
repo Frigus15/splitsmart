@@ -6,12 +6,25 @@ import type { Block, Worker } from 'tesseract.js';
 import { parseBillText } from '../shared/splitEngine.ts';
 import type { OcrBillResult } from '../shared/types.ts';
 
-const require = createRequire(import.meta.url);
-const engData = require('@tesseract.js-data/eng') as {
+const runtimeRequire =
+  typeof require === 'function' ? require : createRequire(import.meta.url);
+
+let engDataCache: {
   code: string;
   gzip: boolean;
   langPath: string;
-};
+} | null = null;
+
+function getEngData() {
+  if (!engDataCache) {
+    engDataCache = runtimeRequire('@tesseract.js-data/eng') as {
+      code: string;
+      gzip: boolean;
+      langPath: string;
+    };
+  }
+  return engDataCache;
+}
 
 let workerPromise: Promise<Worker> | null = null;
 let ocrQueue: Promise<unknown> = Promise.resolve();
@@ -34,6 +47,7 @@ type ColumnKind = 'item' | 'qty' | 'price' | 'amount';
 
 async function getOcrWorker(): Promise<Worker> {
   if (!workerPromise) {
+    const engData = getEngData();
     workerPromise = createWorker(engData.code, 1, {
       langPath: engData.langPath,
       gzip: engData.gzip,

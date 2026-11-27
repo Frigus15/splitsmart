@@ -1,0 +1,36 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = [
+    "express",
+    "serverless-http",
+    "mongodb",
+    "tesseract.js",
+    "tesseract.js-core",
+    "@tesseract.js-data/eng"
+  ]
+  included_files = [
+    "node_modules/tesseract.js/**",
+    "node_modules/tesseract.js-core/**",
+    "node_modules/@tesseract.js-data/eng/**"
+  ]
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

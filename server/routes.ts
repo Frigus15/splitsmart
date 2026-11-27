@@ -45,6 +45,10 @@ export function createApiApp(db: SplitSmartStore) {
   const app = express();
   app.use(express.json({ limit: '20mb' }));
 
+  const isServerless = Boolean(
+    process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT
+  );
+
   const sseClients = new Map<string, Set<Response>>();
   const broadcast = (groupId: string, eventType: string) => {
     const set = sseClients.get(groupId);
@@ -61,7 +65,12 @@ export function createApiApp(db: SplitSmartStore) {
   };
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'splitsmart', database: db.backend });
+    res.json({
+      ok: true,
+      service: 'splitsmart',
+      database: db.backend,
+      realtime: isServerless ? 'polling' : 'sse',
+    });
   });
 
   // Auth routes
@@ -125,6 +134,14 @@ export function createApiApp(db: SplitSmartStore) {
     }
 
     const { groupId } = req.params;
+    if (isServerless) {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.write(`event: mode\ndata: ${JSON.stringify({ groupId, mode: 'polling' })}\n\n`);
+      res.end();
+      return;
+    }
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');

@@ -22,11 +22,22 @@ if (hasPlaceholderPassword) {
 }
 const mongoUri = hasPlaceholderPassword ? '' : rawMongoUri;
 
+function loadSqliteMigrationSnapshot(sqlitePath: string) {
+  if (!fs.existsSync(sqlitePath)) return null;
+  const sqliteStore = new SplitSmartDB(sqlitePath, { skipSeed: true });
+  try {
+    return sqliteStore.exportSnapshot();
+  } finally {
+    sqliteStore.close();
+  }
+}
+
 const db: SplitSmartStore = mongoUri
   ? await MongoSplitSmartDB.connect(mongoUri, {
       dbName: process.env.MONGODB_DB_NAME?.trim() || 'splitsmart',
-      sqliteMigrationPath:
-        process.env.SPLITSMART_DB_PATH ?? path.join(process.cwd(), 'data', 'splitsmart.db'),
+      migrationSnapshot: loadSqliteMigrationSnapshot(
+        process.env.SPLITSMART_DB_PATH ?? path.join(process.cwd(), 'data', 'splitsmart.db')
+      ),
     })
   : new SplitSmartDB();
 

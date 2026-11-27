@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import { MongoClient, type Collection, type Db, type Document } from 'mongodb';
 import type {
   ActivityLogEntry,
@@ -21,7 +20,6 @@ import {
   computeGroupLedger,
   formatRupees,
 } from '../shared/splitEngine.ts';
-import { SplitSmartDB } from './db.ts';
 import { seedDemoStore } from './demoSeed.ts';
 import {
   AVATAR_COLORS,
@@ -33,6 +31,7 @@ import {
   hashPassword,
   verifyPassword,
   type SplitSmartStore,
+  type StoreSnapshot,
   type StoredSession,
   type StoredUser,
 } from './store.ts';
@@ -77,13 +76,15 @@ export class MongoSplitSmartDB implements SplitSmartStore {
     uri: string,
     options?: {
       dbName?: string;
-      sqliteMigrationPath?: string;
+      migrationSnapshot?: StoreSnapshot | null;
       skipSeed?: boolean;
       serverSelectionTimeoutMS?: number;
     }
   ): Promise<MongoSplitSmartDB> {
     const client = new MongoClient(uri, {
       serverSelectionTimeoutMS: options?.serverSelectionTimeoutMS ?? 10000,
+      maxPoolSize: 10,
+      maxIdleTimeMS: 45000,
     });
     await client.connect();
     const dbName = options?.dbName?.trim() || 'splitsmart';
@@ -92,7 +93,7 @@ export class MongoSplitSmartDB implements SplitSmartStore {
 
     const store = new MongoSplitSmartDB(client, mongoDb);
     await store.ensureIndexes();
-    await store.migrateFromSqliteOrSeed(options?.sqliteMigrationPath, options?.skipSeed);
+    await store.migrateFromSqliteOrSeed(options?.migrationSnapshot, options?.skipSeed);
     return store;
   }
 
@@ -122,7 +123,7 @@ export class MongoSplitSmartDB implements SplitSmartStore {
   }
 
   private async migrateFromSqliteOrSeed(
-    sqliteMigrationPath?: string,
+    migrationSnapshot?: StoreSnapshot | null,
     skipSeed?: boolean
   ): Promise<void> {
     const [existingUsers, existingGroups] = await Promise.all([
@@ -131,28 +132,37 @@ export class MongoSplitSmartDB implements SplitSmartStore {
     ]);
     if (existingUsers > 0 || existingGroups > 0) return;
 
-    if (sqliteMigrationPath && fs.existsSync(sqliteMigrationPath)) {
-      const sqliteStore = new SplitSmartDB(sqliteMigrationPath, { skipSeed: true });
-      try {
-        const snap = sqliteStore.exportSnapshot();
-        if (snap.users.length > 0 || snap.groups.length > 0) {
-          if (snap.users.length > 0) {
-            await this.users.insertMany(snap.users.map((u) => ({ ...u, email: u.email.toLowerCase() })));
-          }
-          if (snap.sessions.length > 0) await this.sessions.insertMany(snap.sessions);
-          if (snap.groups.length > 0) await this.groups.insertMany(snap.groups);
-          if (snap.members.length > 0) await this.members.insertMany(snap.members);
-          if (snap.expenses.length > 0) await this.expenses.insertMany(snap.expenses);
-          if (snap.settlements.length > 0) await this.settlements.insertMany(snap.settlements);
-          if (snap.activityLogs.length > 0) await this.activityLogs.insertMany(snap.activityLogs);
-          console.log(
-            `[mongodb] Migrated ${snap.users.length} user(s) and ${snap.groups.length} group(s) from SQLite`
-          );
-          return;
-        }
-      } finally {
-        sqliteStore.close();
+    if (
+      migrationSnapshot &&
+      (migrationSnapshot.users.length > 0 || migrationSnapshot.groups.length > 0)
+    ) {
+      if (migrationSnapshot.users.length > 0) {
+        await this.users.insertMany(
+          migrationSnapshot.users.map((u) => ({ ...u, email: u.email.toLowerCase() }))
+        );
       }
+      if (migrationSnapshot.sessions.length > 0) {
+        await this.sessions.insertMany(migrationSnapshot.sessions);
+      }
+      if (migrationSnapshot.groups.length > 0) {
+        await this.groups.insertMany(migrationSnapshot.groups);
+      }
+      if (migrationSnapshot.members.length > 0) {
+        await this.members.insertMany(migrationSnapshot.members);
+      }
+      if (migrationSnapshot.expenses.length > 0) {
+        await this.expenses.insertMany(migrationSnapshot.expenses);
+      }
+      if (migrationSnapshot.settlements.length > 0) {
+        await this.settlements.insertMany(migrationSnapshot.settlements);
+      }
+      if (migrationSnapshot.activityLogs.length > 0) {
+        await this.activityLogs.insertMany(migrationSnapshot.activityLogs);
+      }
+      console.log(
+        `[mongodb] Migrated ${migrationSnapshot.users.length} user(s) and ${migrationSnapshot.groups.length} group(s) from SQLite`
+      );
+      return;
     }
 
     if (!skipSeed) {

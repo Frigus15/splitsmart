@@ -36,6 +36,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getHealth: () =>
+    request<{ ok: boolean; service: string; database: string; realtime?: 'sse' | 'polling' }>(
+      '/api/health'
+    ),
+
   // Auth
   getMe: () => request<{ user: User | null }>('/api/auth/me'),
 
@@ -209,17 +214,81 @@ export const api = {
     }),
 };
 
+let realtimeModePromise: Promise<'sse' | 'polling'> | null = null;
+
+function getRealtimeMode(): Promise<'sse' | 'polling'> {
+  if (!realtimeModePromise) {
+    realtimeModePromise = api
+      .getHealth()
+      .then((h) => (h.realtime === 'polling' ? 'polling' : 'sse'))
+      .catch(() => 'sse');
+  }
+  return realtimeModePromise;
+}
+
 export function subscribeGroupEvents(
   groupId: string,
   onUpdate: () => void,
   onStatusChange?: (connected: boolean) => void
 ): () => void {
-  const source = new EventSource(`/api/groups/${groupId}/events`);
-  source.addEventListener('connected', () => onStatusChange?.(true));
-  source.addEventListener('update', () => onUpdate());
-  source.onerror = () => onStatusChange?.(false);
+  let disposed = false;
+  let source: EventSource | null = null;
+  let pollTimer: number | null = null;
+  let onVisibilityChange: (() => void) | null = null;
+
+  const startPolling = () => {
+    if (disposed || pollTimer !== null) return;
+    onStatusChange?.(true);
+    pollTimer = window.setInterval(() => {
+      if (!disposed && document.visibilityState === 'visible') {
+        onUpdate();
+      }
+    }, 12000);
+    onVisibilityChange = () => {
+      if (!disposed && document.visibilityState === 'visible') {
+        onUpdate();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  };
+
+  void getRealtimeMode().then((mode) => {
+    if (disposed) return;
+    if (mode === 'polling') {
+      startPolling();
+      return;
+    }
+
+    source = new EventSource(`/api/groups/${groupId}/events`);
+    source.addEventListener('connected', () => onStatusChange?.(true));
+    source.addEventListener('update', () => onUpdate());
+    source.addEventListener('mode', (evt) => {
+      try {
+        const parsed = JSON.parse((evt as MessageEvent).data) as { mode?: string };
+        if (parsed.mode === 'polling') {
+          source?.close();
+          source = null;
+          startPolling();
+        }
+      } catch {
+        // ignore malformed event
+      }
+    });
+    source.onerror = () => onStatusChange?.(false);
+  });
+
   return () => {
-    source.close();
+    disposed = true;
+    source?.close();
+    source = null;
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (onVisibilityChange) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      onVisibilityChange = null;
+    }
     onStatusChange?.(false);
   };
 }
