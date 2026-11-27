@@ -531,6 +531,7 @@ export class MongoSplitSmartDB implements SplitSmartStore {
     const normalizedExpenses: Expense[] = expenses.map((e) => ({
       ...e,
       qrImage: e.qrImage ?? '',
+      billImage: e.billImage ?? '',
       items: e.items ?? null,
       taxPaise: e.taxPaise ?? 0,
       tipPaise: e.tipPaise ?? 0,
@@ -834,6 +835,7 @@ export class MongoSplitSmartDB implements SplitSmartStore {
     const date = payload.date?.trim() || now.slice(0, 10);
     const notes = payload.notes?.trim() ?? '';
     const qrImage = payload.qrImage?.trim() ?? '';
+    const billImage = payload.billImage?.trim() ?? '';
     const recurrence: Recurrence = payload.recurrence ?? 'none';
 
     const expense: Expense = {
@@ -847,6 +849,7 @@ export class MongoSplitSmartDB implements SplitSmartStore {
       date,
       notes,
       qrImage,
+      billImage,
       items: computed.items ?? null,
       taxPaise: computed.taxPaise,
       tipPaise: computed.tipPaise,
@@ -895,6 +898,8 @@ export class MongoSplitSmartDB implements SplitSmartStore {
     const notes = payload.notes?.trim() ?? '';
     const qrImage =
       payload.qrImage !== undefined ? payload.qrImage.trim() : existing.qrImage ?? '';
+    const billImage =
+      payload.billImage !== undefined ? payload.billImage.trim() : existing.billImage ?? '';
     const recurrence: Recurrence = payload.recurrence ?? 'none';
 
     const updated: Expense = {
@@ -907,6 +912,7 @@ export class MongoSplitSmartDB implements SplitSmartStore {
       date,
       notes,
       qrImage,
+      billImage,
       items: computed.items ?? null,
       taxPaise: computed.taxPaise,
       tipPaise: computed.tipPaise,
@@ -953,6 +959,7 @@ export class MongoSplitSmartDB implements SplitSmartStore {
       date: new Date().toISOString().slice(0, 10),
       notes: source.notes,
       qrImage: source.qrImage,
+      billImage: source.billImage,
       items: source.items ?? undefined,
       taxPaise: source.taxPaise,
       tipPaise: source.tipPaise,

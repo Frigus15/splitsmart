@@ -11,6 +11,7 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useI18n } from '../i18n.tsx';
 import { formatRupees } from '../../shared/splitEngine.ts';
@@ -53,6 +54,7 @@ export function ExpenseList({
   const [expandedId, setExpandedId] = useState<string | null>(
     detail.expenses.find((e) => e.splitMode === 'bill')?.id ?? null
   );
+  const [previewBill, setPreviewBill] = useState<{ title: string; image: string } | null>(null);
 
   const memberMap = useMemo(
     () => new Map<string, Member>(detail.members.map((m) => [m.id, m])),
@@ -364,6 +366,12 @@ export function ExpenseList({
                             QR
                           </span>
                         )}
+                        {exp.billImage && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                            <ReceiptText className="h-2.5 w-2.5" />
+                            {t.billAttachedBadge}
+                          </span>
+                        )}
                         {!isPoolMode && exp.recurrence !== 'none' && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                             <Repeat className="h-2.5 w-2.5" />
@@ -428,6 +436,41 @@ export function ExpenseList({
                             </div>
                           )}
                         </div>
+                      </div>
+                    )}
+
+                    {exp.billImage && (
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white p-2.5 dark:border-amber-900/70 dark:bg-slate-900">
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewBill({ title: exp.title, image: exp.billImage })}
+                            className="shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition hover:opacity-90 dark:border-slate-700 dark:bg-slate-950"
+                            title={t.viewFullBill}
+                          >
+                            <img
+                              src={exp.billImage}
+                              alt={`${exp.title} bill`}
+                              className="h-16 w-16 object-cover"
+                            />
+                          </button>
+                          <div>
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                              {t.uploadedBillTitle}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {t.uploadedBillHint}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewBill({ title: exp.title, image: exp.billImage })}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                        >
+                          <ReceiptText className="h-3.5 w-3.5" />
+                          {t.viewFullBill}
+                        </button>
                       </div>
                     )}
 
@@ -575,6 +618,43 @@ export function ExpenseList({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {previewBill && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewBill(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#e7e5df] bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between border-b border-[#e7e5df] px-5 py-3.5 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <ReceiptText className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {previewBill.title} — {t.uploadedBillTitle}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewBill(null)}
+                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="overflow-auto bg-slate-50 p-4 dark:bg-slate-950">
+              <img
+                src={previewBill.image}
+                alt={`${previewBill.title} original bill`}
+                className="mx-auto max-h-[75vh] w-auto rounded-xl object-contain shadow-xs"
+              />
+            </div>
+          </div>
         </div>
       )}
     </section>

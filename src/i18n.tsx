@@ -282,6 +282,10 @@ const TRANSLATIONS = {
     saveExpenditure: 'Save to Group Expenses',
     billTitleLabel: 'Bill / Merchant Name',
     noItemsDetected: 'Could not detect clear line items automatically — edit rows below.',
+    billAttachedBadge: 'Bill',
+    uploadedBillTitle: 'Original Bill / Receipt',
+    uploadedBillHint: 'Shared with everyone in the group to verify items & totals',
+    viewFullBill: 'View Full Bill',
 
     // Pay & Upload Proof Modal (UPI QR + Uploaded QR SS)
     upiQrTitle: 'Pay & Upload Proof Screenshot',
@@ -677,6 +681,10 @@ const TRANSLATIONS = {
     saveExpenditure: 'ग्रुप खर्च में सहेजें',
     billTitleLabel: 'बिल / दुकान का नाम',
     noItemsDetected: 'बिल से आइटम अपने आप नहीं मिले — नीचे पंक्तियाँ जोड़ें या संपादित करें।',
+    billAttachedBadge: 'बिल',
+    uploadedBillTitle: 'मूल बिल / रसीद',
+    uploadedBillHint: 'आइटम और कुल राशि सत्यापित करने के लिए ग्रुप के सभी सदस्यों को दिखाई देता है',
+    viewFullBill: 'पूरा बिल देखें',
 
     upiQrTitle: 'भुगतान करें व स्क्रीनशॉट भेजें',
     scanWithUpiApp: 'QR स्कैन कर भुगतान करें, फिर सत्यापन के लिए स्क्रीनशॉट डालें',

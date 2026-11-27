@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client.ts';
 import { useI18n } from '../i18n.tsx';
-import { prepareImageForOcr } from '../utils/image.ts';
+import { compressImageToDataUrl, prepareImageForOcr } from '../utils/image.ts';
 import {
   computeExpenseSplits,
   formatRupees,
@@ -125,6 +125,7 @@ export function BillOcrModal({
 
   const [inputTab, setInputTab] = useState<'image' | 'text'>('image');
   const [imagePreview, setImagePreview] = useState<string>('');
+  const [billImage, setBillImage] = useState<string>('');
   const [pastedText, setPastedText] = useState('');
   const [scanning, setScanning] = useState(false);
   const [ocrError, setOcrError] = useState('');
@@ -216,7 +217,11 @@ export function BillOcrModal({
     setScanning(true);
     setOcrError('');
     try {
-      const preparedDataUrl = await prepareImageForOcr(file);
+      const [preparedDataUrl, compressedBill] = await Promise.all([
+        prepareImageForOcr(file),
+        compressImageToDataUrl(file, 960),
+      ]);
+      setBillImage(compressedBill);
       await runOcrOnDataUrl(preparedDataUrl);
     } catch (err) {
       setScanning(false);
@@ -256,6 +261,7 @@ export function BillOcrModal({
       amountPaise: subtotalPaise + taxPaise + tipPaise - discountPaise,
       paidByMemberId: isPoolMode ? leaderMember?.id ?? paidByMemberId : paidByMemberId,
       splitMode: 'bill',
+      billImage: billImage || undefined,
       date,
       items,
       taxPaise,
@@ -488,7 +494,9 @@ export function BillOcrModal({
                   disabled={scanning}
                   onClick={() => {
                     setInputTab('image');
-                    void runOcrOnDataUrl(createSampleBillDataUrl());
+                    const sampleDataUrl = createSampleBillDataUrl();
+                    setBillImage(sampleDataUrl);
+                    void runOcrOnDataUrl(sampleDataUrl);
                   }}
                   className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                 >

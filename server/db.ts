@@ -158,6 +158,7 @@ export class SplitSmartDB implements SplitSmartStore {
         date TEXT NOT NULL,
         notes TEXT NOT NULL DEFAULT '',
         qr_image TEXT NOT NULL DEFAULT '',
+        bill_image TEXT NOT NULL DEFAULT '',
         items_json TEXT,
         tax_paise INTEGER NOT NULL DEFAULT 0,
         tip_paise INTEGER NOT NULL DEFAULT 0,
@@ -212,6 +213,7 @@ export class SplitSmartDB implements SplitSmartStore {
       ['members', 'upi_id', "ALTER TABLE members ADD COLUMN upi_id TEXT NOT NULL DEFAULT '';"],
       ['members', 'qr_image', "ALTER TABLE members ADD COLUMN qr_image TEXT NOT NULL DEFAULT '';"],
       ['expenses', 'qr_image', "ALTER TABLE expenses ADD COLUMN qr_image TEXT NOT NULL DEFAULT '';"],
+      ['expenses', 'bill_image', "ALTER TABLE expenses ADD COLUMN bill_image TEXT NOT NULL DEFAULT '';"],
       ['expenses', 'items_json', 'ALTER TABLE expenses ADD COLUMN items_json TEXT;'],
       ['expenses', 'tax_paise', 'ALTER TABLE expenses ADD COLUMN tax_paise INTEGER NOT NULL DEFAULT 0;'],
       ['expenses', 'tip_paise', 'ALTER TABLE expenses ADD COLUMN tip_paise INTEGER NOT NULL DEFAULT 0;'],
@@ -815,6 +817,7 @@ export class SplitSmartDB implements SplitSmartStore {
       date: string;
       notes: string;
       qr_image: string;
+      bill_image: string;
       items_json: string | null;
       tax_paise: number;
       tip_paise: number;
@@ -863,6 +866,7 @@ export class SplitSmartDB implements SplitSmartStore {
       date: e.date,
       notes: e.notes,
       qrImage: e.qr_image ?? '',
+      billImage: e.bill_image ?? '',
       items: e.items_json ? (JSON.parse(e.items_json) as BillItem[]) : null,
       taxPaise: e.tax_paise ?? 0,
       tipPaise: e.tip_paise ?? 0,
@@ -1228,6 +1232,7 @@ export class SplitSmartDB implements SplitSmartStore {
     const date = payload.date?.trim() || now.slice(0, 10);
     const notes = payload.notes?.trim() ?? '';
     const qrImage = payload.qrImage?.trim() ?? '';
+    const billImage = payload.billImage?.trim() ?? '';
     const itemsJson = computed.items ? JSON.stringify(computed.items) : null;
     const recurrence: Recurrence = payload.recurrence ?? 'none';
 
@@ -1237,8 +1242,8 @@ export class SplitSmartDB implements SplitSmartStore {
         .prepare(
           `INSERT INTO expenses (
             id, group_id, title, category, amount_paise, paid_by_member_id,
-            split_mode, date, notes, qr_image, items_json, tax_paise, tip_paise, discount_paise, recurrence, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            split_mode, date, notes, qr_image, bill_image, items_json, tax_paise, tip_paise, discount_paise, recurrence, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           expenseId,
@@ -1251,6 +1256,7 @@ export class SplitSmartDB implements SplitSmartStore {
           date,
           notes,
           qrImage,
+          billImage,
           itemsJson,
           computed.taxPaise,
           computed.tipPaise,
@@ -1303,8 +1309,8 @@ export class SplitSmartDB implements SplitSmartStore {
 
   updateExpense(groupId: string, expenseId: string, payload: ExpensePayload): Expense {
     const existing = this.db
-      .prepare('SELECT id, qr_image FROM expenses WHERE id = ? AND group_id = ?')
-      .get(expenseId, groupId) as { id: string; qr_image: string } | undefined;
+      .prepare('SELECT id, qr_image, bill_image FROM expenses WHERE id = ? AND group_id = ?')
+      .get(expenseId, groupId) as { id: string; qr_image: string; bill_image: string } | undefined;
     if (!existing) throw new NotFoundError('Expense not found.');
 
     const memberIds = this.getGroupMemberIds(groupId);
@@ -1313,6 +1319,8 @@ export class SplitSmartDB implements SplitSmartStore {
     const notes = payload.notes?.trim() ?? '';
     const qrImage =
       payload.qrImage !== undefined ? payload.qrImage.trim() : existing.qr_image ?? '';
+    const billImage =
+      payload.billImage !== undefined ? payload.billImage.trim() : existing.bill_image ?? '';
     const itemsJson = computed.items ? JSON.stringify(computed.items) : null;
     const recurrence: Recurrence = payload.recurrence ?? 'none';
 
@@ -1322,7 +1330,7 @@ export class SplitSmartDB implements SplitSmartStore {
         .prepare(
           `UPDATE expenses
            SET title = ?, category = ?, amount_paise = ?, paid_by_member_id = ?,
-               split_mode = ?, date = ?, notes = ?, qr_image = ?, items_json = ?,
+               split_mode = ?, date = ?, notes = ?, qr_image = ?, bill_image = ?, items_json = ?,
                tax_paise = ?, tip_paise = ?, discount_paise = ?, recurrence = ?
            WHERE id = ? AND group_id = ?`
         )
@@ -1335,6 +1343,7 @@ export class SplitSmartDB implements SplitSmartStore {
           date,
           notes,
           qrImage,
+          billImage,
           itemsJson,
           computed.taxPaise,
           computed.tipPaise,
@@ -1401,6 +1410,7 @@ export class SplitSmartDB implements SplitSmartStore {
       date: new Date().toISOString().slice(0, 10),
       notes: source.notes,
       qrImage: source.qrImage,
+      billImage: source.billImage,
       items: source.items ?? undefined,
       taxPaise: source.taxPaise,
       tipPaise: source.tipPaise,

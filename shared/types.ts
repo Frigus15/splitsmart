@@ -95,6 +95,7 @@ export interface Expense {
   date: string;
   notes: string;
   qrImage: string;
+  billImage: string;
   items: BillItem[] | null;
   taxPaise: number;
   tipPaise: number;
@@ -150,6 +151,7 @@ export interface ExpensePayload {
   discountPaise?: number;
   recurrence?: Recurrence;
   qrImage?: string;
+  billImage?: string;
   date: string;
   notes?: string;
 }
