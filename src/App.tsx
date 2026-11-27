@@ -975,7 +975,7 @@ export function App() {
         }}
         aria-label={t.aiTripPlannerBtn}
         title={t.aiTripPlannerBtn}
-        className="no-print group fixed right-3 bottom-10 z-40 flex max-w-[calc(100vw-1.5rem)] cursor-pointer flex-col items-end bg-transparent p-0 transition-transform hover:scale-105 active:scale-95 focus:outline-none sm:right-5 sm:bottom-11"
+        className="no-print group fixed right-3 bottom-16 z-40 flex max-w-[calc(100vw-1.5rem)] cursor-pointer flex-col items-end bg-transparent p-0 transition-transform hover:scale-105 active:scale-95 focus:outline-none sm:right-5 sm:bottom-16"
       >
         <AiMascotAvatar
           size="floating"
@@ -985,7 +985,7 @@ export function App() {
       </button>
 
       {toast && (
-        <div className="fixed right-3 bottom-40 z-50 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-lg sm:right-5 sm:bottom-44 dark:bg-emerald-600">
+        <div className="fixed right-3 bottom-48 z-50 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-lg sm:right-5 sm:bottom-48 dark:bg-emerald-600">
           {toast}
         </div>
       )}
