@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bot,
   Handshake,
@@ -62,6 +62,25 @@ export function NavDrawer({
   onOpenTripPlanner: () => void;
 }) {
   const { lang, setLang, t } = useI18n();
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setVisible(false);
+    const timer = window.setTimeout(() => setMounted(false), 300);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -72,7 +91,7 @@ export function NavDrawer({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const closeAnd = (fn: () => void) => {
     onClose();
@@ -82,19 +101,27 @@ export function NavDrawer({
   const isPoolGroup = detail?.group.groupMode === 'pool';
 
   return (
-    <div className="no-print fixed inset-0 z-50 flex justify-end">
+    <div
+      className={`no-print fixed inset-0 z-50 flex justify-end ${
+        visible ? 'pointer-events-auto' : 'pointer-events-none'
+      }`}
+    >
       {/* Backdrop */}
       <button
         type="button"
         aria-label={t.menuCloseLabel}
         onClick={onClose}
-        className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
+        className={`fixed inset-0 bg-slate-900/45 backdrop-blur-xs transition-opacity duration-300 ease-out ${
+          visible ? 'opacity-100' : 'opacity-0'
+        }`}
       />
 
       {/* Drawer Panel */}
       <aside
         aria-label={t.menuOpenLabel}
-        className="relative z-10 flex h-full w-[min(86vw,340px)] flex-col overflow-x-hidden overflow-y-auto border-l border-[#e7e5df] bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className={`relative z-10 flex h-full w-[min(86vw,340px)] flex-col overflow-x-hidden overflow-y-auto border-l border-[#e7e5df] bg-white shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform dark:border-slate-800 dark:bg-slate-900 ${
+          visible ? 'translate-x-0' : 'translate-x-full'
+        }`}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#e7e5df] px-4 py-3.5 dark:border-slate-800">
