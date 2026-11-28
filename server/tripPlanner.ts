@@ -494,13 +494,20 @@ async function tryGeminiTripPlan(
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const budgetRupees = Math.round(req.budgetPaise / 100);
+  const perPersonRupees = Math.round(budgetRupees / Math.max(1, req.travellers));
   const prompt = [
-    `Plan a realistic ${req.days}-day trip to "${req.destination || 'best destination in budget'}" for ${req.travellers} travellers`,
-    req.originCity ? `starting from ${req.originCity}` : '',
-    `with a total group budget of ₹${budgetRupees} INR (all costs in integer paise = rupees * 100).`,
-    `Style: ${req.style ?? 'balanced'}.`,
+    `You are an expert Indian & international travel planner. Create a hyper-specific, real-world ${req.days}-day itinerary and budget plan to "${req.destination || 'best destination in India fitting this budget'}" for ${req.travellers} travellers`,
+    req.originCity ? `departing from ${req.originCity}` : '',
+    `with a total group budget of ₹${budgetRupees} INR (~₹${perPersonRupees}/person; return all monetary values as integer paise = rupees * 100).`,
+    `Travel vibe: ${req.style ?? 'balanced'}.`,
     req.notes ? `Special preferences: ${req.notes}.` : '',
-    `Return strict JSON matching keys: destination, suggestedEmoji, summary, feasibility ("comfortable"|"balanced"|"tight"), feasibilityNote, recommendedTier, estimatedTotalPaise, budgetBreakdown (array of {category: "stay"|"travel"|"food"|"other", label, totalPaise, perPersonPaise, sharePercent, tip}), itinerary (array of {day, title, dayTotalPaise, activities: [{time: "Morning"|"Afternoon"|"Evening", title, detail, estimatedCostPaise, category}]}), moneySavingTips (string[]), recommendedDestinations (array of {name, emoji, reason, estimatedTotalPaise}). Ensure total budgetBreakdown sums close to ₹${budgetRupees} (${budgetRupees * 100} paise) and give realistic INR numbers.`,
+    `REQUIREMENTS FOR REAL-WORLD DETAILS:`,
+    `- Never use generic placeholders like "local restaurant", "budget hotel", or "popular beach". Always name REAL places, neighbourhoods, landmarks, hotels/hostels (e.g. Zostel, The Hosteller, Treebo, or specific well-known local properties), real cafes/restaurants/street-food spots with signature dishes and approximate INR prices.`,
+    `- For transport: specify real train/bus/flight routes, station/airport names${req.originCity ? ` from ${req.originCity}` : ''}, realistic ticket prices in INR, and real local transit options (scooter rental rates, metro/auto/cab fares, ferry timings).`,
+    `- For every activity: include the real spot name, best visiting time, actual entry ticket / activity fee in INR, and practical local tip (e.g. dress code, booking window, parking, or crowd-avoidance tip) inside "detail".`,
+    `- For moneySavingTips: give 4-5 actionable, destination-specific real-world hacks (specific passes, off-peak routes, local apps, free viewpoints).`,
+    `- For recommendedDestinations: suggest 3 real alternative destinations that genuinely fit ₹${budgetRupees} for ${req.travellers} people and ${req.days} days, with concrete reasons.`,
+    `Return strict JSON matching keys: destination, suggestedEmoji, summary, feasibility ("comfortable"|"balanced"|"tight"), feasibilityNote, recommendedTier, estimatedTotalPaise, budgetBreakdown (array of {category: "stay"|"travel"|"food"|"other", label, totalPaise, perPersonPaise, sharePercent, tip}), itinerary (array of {day, title, dayTotalPaise, activities: [{time: "Morning"|"Afternoon"|"Evening", title, detail, estimatedCostPaise, category}]}), moneySavingTips (string[]), recommendedDestinations (array of {name, emoji, reason, estimatedTotalPaise}). Ensure budgetBreakdown sums close to ₹${budgetRupees} (${budgetRupees * 100} paise) with realistic current INR prices.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -518,7 +525,11 @@ async function tryGeminiTripPlan(
         },
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      console.warn(`[tripPlanner] Gemini API returned ${res.status}: ${errBody.slice(0, 200)}`);
+      return null;
+    }
 
     const json = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
