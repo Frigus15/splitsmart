@@ -474,8 +474,17 @@ function buildSmartTripPlan(req: TripPlanRequest): TripPlanResponse {
 }
 
 function normalizeGeminiCategory(cat: unknown): ExpenseCategory {
-  const s = String(cat ?? '').toLowerCase();
-  if (s === 'stay' || s === 'travel' || s === 'food' || s === 'groceries' || s === 'utilities' || s === 'other') {
+  const s = String(cat ?? '').toLowerCase().trim();
+  if (s === 'stay' || s === 'accommodation' || s === 'accomodation' || s === 'hotel' || s === 'lodging') {
+    return 'stay';
+  }
+  if (s === 'travel' || s === 'transport' || s === 'transit' || s === 'train' || s === 'flight' || s === 'bus') {
+    return 'travel';
+  }
+  if (s === 'food' || s === 'dining' || s === 'meals' || s === 'snacks') {
+    return 'food';
+  }
+  if (s === 'groceries' || s === 'utilities' || s === 'other') {
     return s;
   }
   return 'other';
@@ -488,24 +497,24 @@ async function tryGeminiTripPlan(
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const customModel = process.env.GEMINI_MODEL?.trim();
+  const candidateModels = customModel
+    ? [customModel, 'gemini-3.5-flash-lite']
+    : ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
 
   const budgetRupees = Math.round(req.budgetPaise / 100);
   const perPersonRupees = Math.round(budgetRupees / Math.max(1, req.travellers));
   const prompt = [
-    `You are an expert Indian & international travel planner. Create a hyper-specific, real-world ${req.days}-day itinerary and budget plan to "${req.destination || 'best destination in India fitting this budget'}" for ${req.travellers} travellers`,
+    `You are an expert Indian & international budget travel planner. Create a hyper-specific, real-world ${req.days}-day itinerary and budget plan to "${req.destination || 'best destination in India fitting this budget'}" for ${req.travellers} travellers`,
     req.originCity ? `departing from ${req.originCity}` : '',
     `with a total group budget of ₹${budgetRupees} INR (~₹${perPersonRupees}/person; return all monetary values as integer paise = rupees * 100).`,
     `Travel vibe: ${req.style ?? 'balanced'}.`,
-    req.notes ? `Special preferences: ${req.notes}.` : '',
+    req.notes ? `Purpose / Special preferences: ${req.notes}.` : '',
     `REQUIREMENTS FOR REAL-WORLD DETAILS:`,
-    `- Never use generic placeholders like "local restaurant", "budget hotel", or "popular beach". Always name REAL places, neighbourhoods, landmarks, hotels/hostels (e.g. Zostel, The Hosteller, Treebo, or specific well-known local properties), real cafes/restaurants/street-food spots with signature dishes and approximate INR prices.`,
-    `- For transport: specify real train/bus/flight routes, station/airport names${req.originCity ? ` from ${req.originCity}` : ''}, realistic ticket prices in INR, and real local transit options (scooter rental rates, metro/auto/cab fares, ferry timings).`,
-    `- For every activity: include the real spot name, best visiting time, actual entry ticket / activity fee in INR, and practical local tip (e.g. dress code, booking window, parking, or crowd-avoidance tip) inside "detail".`,
-    `- For moneySavingTips: give 4-5 actionable, destination-specific real-world hacks (specific passes, off-peak routes, local apps, free viewpoints).`,
+    `- Never use generic placeholders like "local restaurant", "budget hotel", "signature landmark", or "sunset viewpoint". Always name REAL places, neighbourhoods, landmarks, hotels/hostels (e.g. Zostel, The Hosteller, Treebo, Paharganj/Karol Bagh triple rooms, etc.), and real cafes/dhabas/canteens with approximate INR prices.`,
+    `- Account for realistic transit time & cheapest practical route${req.originCity ? ` from ${req.originCity} to ${req.destination}` : ''}: compare flight vs train/shared-cab/bus if budget is tight, name actual trains/buses/highways/stations/airports, actual ticket prices in INR, and real local transit (e.g. Metro lines/NCMC cards, shared autos, scooter rentals).`,
+    `- Tailor every day's activities to the user's purpose/preferences (${req.notes || req.style || 'balanced'}) — e.g. if educational, name real museums, science centres, universities, planetariums, historical monuments & student ID concessions; if leisure/adventure, name real treks, beaches, markets, cafes. Include entry fees & practical tips in "detail".`,
+    `- For moneySavingTips: give 4-5 concrete, destination-specific hacks (exact train/bus choices, student/group passes, best areas to stay near transit, Tatkal/advance booking tips).`,
     `- For recommendedDestinations: suggest 3 real alternative destinations that genuinely fit ₹${budgetRupees} for ${req.travellers} people and ${req.days} days, with concrete reasons.`,
     `Return strict JSON matching keys: destination, suggestedEmoji, summary, feasibility ("comfortable"|"balanced"|"tight"), feasibilityNote, recommendedTier, estimatedTotalPaise, budgetBreakdown (array of {category: "stay"|"travel"|"food"|"other", label, totalPaise, perPersonPaise, sharePercent, tip}), itinerary (array of {day, title, dayTotalPaise, activities: [{time: "Morning"|"Afternoon"|"Evening", title, detail, estimatedCostPaise, category}]}), moneySavingTips (string[]), recommendedDestinations (array of {name, emoji, reason, estimatedTotalPaise}). Ensure budgetBreakdown sums close to ₹${budgetRupees} (${budgetRupees * 100} paise) with realistic current INR prices.`,
   ]
@@ -513,28 +522,43 @@ async function tryGeminiTripPlan(
     .join(' ');
 
   try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(18000),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.7,
-        },
-      }),
-    });
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      console.warn(`[tripPlanner] Gemini API returned ${res.status}: ${errBody.slice(0, 200)}`);
-      return null;
+    let raw: string | undefined;
+    for (let i = 0; i < candidateModels.length; i++) {
+      const model = candidateModels[i];
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const timeoutMs = i === 0 && candidateModels.length > 1 ? 7500 : 14000;
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.7,
+            },
+          }),
+        });
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          console.warn(`[tripPlanner] ${model} returned ${res.status}: ${errBody.slice(0, 180)}`);
+          continue;
+        }
+        const json = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const candidateText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (candidateText) {
+          raw = candidateText;
+          break;
+        }
+      } catch (modelErr) {
+        console.warn(`[tripPlanner] ${model} failed:`, modelErr instanceof Error ? modelErr.message : modelErr);
+      }
     }
-
-    const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const raw = json.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!raw) return null;
 
     const parsed = JSON.parse(raw) as Partial<TripPlanResponse>;
